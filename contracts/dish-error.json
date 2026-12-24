@@ -1,0 +1,24 @@
+{
+  "code": "recipe_invalid",
+  "message": "请用 # 加空格填写菜名",
+  "request_id": "example",
+  "issues": [
+    {
+      "path": "markdown",
+      "code": "missing_title",
+      "message": "请用 # 加空格填写菜名",
+      "severity": "error",
+      "line": 1,
+      "column": 1
+    },
+    {
+      "path": "markdown",
+      "code": "no_steps",
+      "message": "未填写做法，保存后标为待补充",
+      "severity": "warning",
+      "line": null,
+      "column": 1
+    }
+  ],
+  "conflict": null
+}

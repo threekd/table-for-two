@@ -2,7 +2,9 @@
 
 两个人共用的家庭菜单、菜谱和食记。用电脑整理菜谱，用手机点菜、查步骤，饭后留下照片和下次想改进的地方。
 
-项目处于技术设计阶段，尚无可运行版本。当前等待负责人审阅[架构与技术选型](docs/architecture/overview.md)。文首汇总本轮决策，文末列出分阶段验收标准。审阅通过后再开始数据库设计。
+当前为 v0.1 第 03 批。两位成员可以在 Web 编写 Markdown 菜谱、实时预览并保存，在 Android 刷新菜谱库、查看食材和步骤。首次运行或从第 02 批升级时，请先按[本地开发指南](docs/development/local.md)执行数据库迁移。已有家庭可沿用原账号。
+
+[开发与验收计划](docs/architecture/development-plan.md)分为八个批次和三个体验节点。[工程结构](docs/architecture/engineering.md)、[架构与技术选型](docs/architecture/overview.md)、[数据库设计](docs/architecture/database.md)、[API 接口设计](docs/architecture/api.md)和[数据契约](docs/architecture/contracts.md)已通过审阅。
 
 - [产品需求与版本计划](docs/product/requirements.md) 描述两人如何共同安排一顿饭，以及每个版本如何验收。
 - [移动端主题设计](docs/design/themes.md) 说明多主题共享的布局、交互与状态。

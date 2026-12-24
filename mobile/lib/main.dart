@@ -1,0 +1,26 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'features/account/account_page.dart';
+
+void main() {
+  runApp(const ProviderScope(child: MainApp()));
+}
+
+class MainApp extends StatelessWidget {
+  const MainApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'Table for Two',
+      theme: ThemeData(
+        scaffoldBackgroundColor: const Color(0xfffff7f5),
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff49281e))
+            .copyWith(primary: const Color(0xff39251d)),
+      ),
+      home: const AccountPage(),
+    );
+  }
+}

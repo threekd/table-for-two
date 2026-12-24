@@ -1,0 +1,158 @@
+{
+  "name": "洋葱炒鸡蛋",
+  "parser_version": "1",
+  "content": {
+    "ingredient_groups": [
+      {
+        "title": "主料",
+        "items": [
+          {
+            "raw": "鸡蛋 3 个",
+            "name": "鸡蛋",
+            "amount": "3 个"
+          },
+          {
+            "raw": "洋葱 2 个（约 500g）",
+            "name": "洋葱",
+            "amount": "2 个（约 500g）"
+          }
+        ]
+      },
+      {
+        "title": "调料",
+        "items": [
+          {
+            "raw": "食用油 15+15ml（能够均匀覆盖锅底）",
+            "name": "食用油",
+            "amount": "15+15ml（能够均匀覆盖锅底）"
+          },
+          {
+            "raw": "蚝油 15ml",
+            "name": "蚝油",
+            "amount": "15ml"
+          },
+          {
+            "raw": "生抽 15ml",
+            "name": "生抽",
+            "amount": "15ml"
+          },
+          {
+            "raw": "老抽 8ml",
+            "name": "老抽",
+            "amount": "8ml"
+          },
+          {
+            "raw": "糖 3g",
+            "name": "糖",
+            "amount": "3g"
+          },
+          {
+            "raw": "醋 10ml",
+            "name": "醋",
+            "amount": "10ml"
+          },
+          {
+            "raw": "盐 2.5g",
+            "name": "盐",
+            "amount": "2.5g"
+          },
+          {
+            "raw": "葱 5cm",
+            "name": "葱",
+            "amount": "5cm"
+          },
+          {
+            "raw": "姜 拇指大小",
+            "name": "姜",
+            "amount": "拇指大小"
+          },
+          {
+            "raw": "料酒 5ml",
+            "name": "料酒",
+            "amount": "5ml"
+          }
+        ]
+      }
+    ],
+    "preparation": [
+      {
+        "title": null,
+        "text": "洋葱去皮，顺纹切成均匀细丝，口感更脆。",
+        "amounts": []
+      },
+      {
+        "title": null,
+        "text": "葱切段，姜切丝。",
+        "amounts": []
+      },
+      {
+        "title": null,
+        "text": "鸡蛋打入碗中，可加少许料酒，充分打散至起泡。",
+        "amounts": []
+      }
+    ],
+    "steps": [
+      {
+        "title": "炒鸡蛋",
+        "text": "热锅凉油，油温六成热时倒入蛋液，快速划散。炒到九成熟、表面微湿时立即盛出。",
+        "amounts": []
+      },
+      {
+        "title": "爆香",
+        "text": "锅中留底油，放入葱段、姜丝，小火炒出香味。",
+        "amounts": []
+      },
+      {
+        "title": "炒洋葱",
+        "text": "转中大火，翻炒至洋葱微微透明。",
+        "amounts": []
+      },
+      {
+        "title": "调味",
+        "text": "依次加入糖 3g、蚝油 15ml、生抽 15ml、老抽 8ml、醋 10ml，沿锅边淋入清水，翻炒均匀。",
+        "amounts": [
+          {
+            "name": "糖",
+            "amount": "3g"
+          },
+          {
+            "name": "蚝油",
+            "amount": "15ml"
+          },
+          {
+            "name": "生抽",
+            "amount": "15ml"
+          },
+          {
+            "name": "老抽",
+            "amount": "8ml"
+          },
+          {
+            "name": "醋",
+            "amount": "10ml"
+          }
+        ]
+      },
+      {
+        "title": "加回鸡蛋",
+        "text": "洋葱变得柔软透明时，加入炒好的鸡蛋。",
+        "amounts": []
+      },
+      {
+        "title": "出锅",
+        "text": "快速翻炒均匀，最后按口味加盐，装盘。",
+        "amounts": []
+      }
+    ],
+    "tips": [
+      "鸡蛋加料酒可去腥增嫩。",
+      "洋葱顺纹切更脆，逆纹切更软。",
+      "先放糖更容易入味。",
+      "最后放盐，避免洋葱过早出水。"
+    ],
+    "sources": [],
+    "extra_sections": []
+  },
+  "issues": [],
+  "can_save": true
+}

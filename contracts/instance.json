@@ -1,0 +1,12 @@
+{
+  "initialized": false,
+  "instance_key": null,
+  "api_majors": [1],
+  "features": [],
+  "limits": {
+    "markdown_bytes": 1048576,
+    "image_bytes": 15728640,
+    "image_pixels": 40000000,
+    "image_types": ["image/jpeg", "image/png", "image/webp"]
+  }
+}
