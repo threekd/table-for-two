@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Table for Two · 视觉对比</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1520px;padding:2vw 3vw;background:#f6f5f1;color:#262520;font:16px system-ui}
+header,nav{display:flex;align-items:center;flex-wrap:wrap;gap:6px}header{justify-content:space-between}h1{font:italic 30px Georgia}button{border:0;border-radius:24px;padding:9px 16px;cursor:pointer;background:#e9e7df;color:inherit;font:inherit}button[aria-pressed=true]{background:#282823;color:white}
+main{display:grid;grid-template-columns:repeat(5,1fr);gap:1.4vw}main.all{grid-template-columns:repeat(2,1fr)}
+a{color:inherit;text-decoration:none;font-weight:600}span{display:block;overflow:hidden;margin-top:12px;border-radius:10px;box-shadow:0 3px 12px #15130013}img{width:300%;display:block;transform:translateX(var(--offset,0%))}.all img{width:100%;transform:none}p{font-size:14px;color:#686760}
+@media(max-width:850px){main{grid-template-columns:repeat(2,1fr);gap:20px 10px}main.all{grid-template-columns:1fr}button{padding:8px 12px}}
+</style>
+<header><h1>Table for Two</h1><a href="../themes.md">移动端主题规范</a></header>
+<h2>菜单第三版 · 同一布局的四种主题</h2>
+<p>从左到右为便签手账、现代极简、日系食堂、复古杂志。点击查看原图。</p>
+<a href="menu-themes.png"><img style="width:100%;transform:none" src="menu-themes.png" alt="菜单第三版四种主题横向对照"></a>
+<p><a href="e-menu-v3.png">菜单 · 采用第三版 ↗</a>　/　<a href="recipes-v1.png">菜谱 · 采用第一版 ↗</a>　/　<a href="table-v2.png">餐桌 · 采用第二版 ↗</a>　/　<a href="journal-v2.png">食记 · 第二版提案 ↗</a>　/　<a href="personal-v1.png">侧栏、许愿池与个人设置 · 采用第一版 ↗</a>　/　<a href="auth-v1.png">登录与初始化 · 采用第一版 ↗</a>　/　<a href="journal-v1.png">食记第一版</a>　/　<a href="table-v1.png">餐桌第一版</a>　/　<a href="e-menu-v2.png">菜单第二版</a>　/　<a href="e-menu.png">菜单第一版</a></p>
+<p>Web 管理端 · B 方案　/　<a href="web-library-v2.png">菜谱库 ↗</a>　/　<a href="web-editor-v2.png">Markdown 编辑器 ↗</a>　/　<a href="web-taxonomy-v2.png">分类与标签 ↗</a></p>
+<p>Web 配套页面　/　<a href="web-dish-v1.png">菜品设置 ↗</a>　/　<a href="web-import-v1.png">批量导入 ↗</a>　/　<a href="web-members-v1.png">成员管理 ↗</a>　/　<a href="web-system-v1.png">系统设置 ↗</a></p>
+<p>Web 初版　/　<a href="web-library-v1.png">菜谱库 ↗</a>　/　<a href="web-editor-v1.png">Markdown 编辑器 ↗</a></p>
+<header><h2>初期视觉探索</h2><nav aria-label="切换旧稿页面"><button>菜单</button><button>烹饪</button><button>食记</button><button>整组</button></nav></header>
+<main>
+<a href="e.png">E　餐桌便签<span><img src="e.png" alt="餐桌便签"></span></a>
+<a href="a.png">A　日系食堂<span><img src="a.png" alt="日系食堂"></span></a>
+<a href="b.png">B　现代极简<span><img src="b.png" alt="现代极简"></span></a>
+<a href="c.png">C　奶油手绘<span><img src="c.png" alt="奶油手绘"></span></a>
+<a href="d.png">D　复古杂志<span><img src="d.png" alt="复古杂志"></span></a>
+</main>
+<script>
+const main=document.querySelector('main'), tabs=[...document.querySelectorAll('button')];
+tabs.forEach((tab,i)=>tab.onclick=()=>{
+  tabs.forEach(b=>b.setAttribute('aria-pressed',b===tab));
+  main.classList.toggle('all',i===3);
+  main.style.setProperty('--offset',(-100*i/3)+'%');
+});
+tabs[0].click();
+</script>
+</html>
