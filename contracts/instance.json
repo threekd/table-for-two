@@ -2,7 +2,7 @@
   "initialized": false,
   "instance_key": null,
   "api_majors": [1],
-  "features": [],
+  "features": ["favorites", "menu_filters", "meal_table", "journal", "wishes"],
   "limits": {
     "markdown_bytes": 1048576,
     "image_bytes": 15728640,

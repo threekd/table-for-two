@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { ref, onMounted } from "vue";
+import SettingsPanel from "./SettingsPanel.vue";
+import { expired, changeSession } from "./api";
+import { ref, onMounted, onBeforeUnmount } from "vue";
 import QRCode from "qrcode";
 import Studio from "../editor/RecipeStudio.vue";
 import {
@@ -11,10 +13,20 @@ import {
   type Profile,
 } from "./api";
 
-const props = defineProps<{ empty: boolean; token: string }>();
+const props = defineProps<{
+  empty: boolean;
+  token: string;
+  resetToken: string;
+}>();
 const emit = defineEmits<{ consumed: [] }>();
-const mode = ref<"create" | "join" | "login">(
-  props.empty ? "create" : props.token ? "join" : "login",
+const mode = ref<"reset" | "create" | "join" | "login">(
+  props.empty
+    ? "create"
+    : props.resetToken
+      ? "reset"
+      : props.token
+        ? "join"
+        : "login",
 );
 const code = ref(""),
   name = ref(""),
@@ -32,9 +44,21 @@ const profile = ref<Profile>(),
   qr = ref(""),
   expires = ref(""),
   copied = ref(false);
+const activeInvite = ref("");
 const host = location.host;
 const date = (s: string) => new Date(s).toLocaleString();
+const notice = ref("");
+function sessionExpired() {
+  if (profile.value) {
+    reset();
+    error.value = "登录已失效，请重新登录。已暂存的草稿可在原账号恢复。";
+  }
+}
+onMounted(() => expired.addEventListener("expired", sessionExpired));
+onBeforeUnmount(() => expired.removeEventListener("expired", sessionExpired));
 function reset() {
+  changeSession();
+  notice.value = "";
   profile.value = undefined;
   invitation.value = undefined;
   username.value = "";
@@ -62,9 +86,10 @@ async function run(action: () => Promise<void>) {
 }
 onMounted(() =>
   run(async () => {
-    if (props.empty) return;
+    if (props.empty || props.resetToken) return;
     try {
       profile.value = await request<Profile>("me");
+      changeSession(profile.value.household.instance_key);
     } catch (e) {
       if (!(e instanceof ApiError && e.status === 401)) throw e;
     }
@@ -79,6 +104,15 @@ onMounted(() =>
 );
 function submit() {
   return run(async () => {
+    if (mode.value === "reset") {
+      await request("password-resets/consume", "POST", {
+        token: props.resetToken,
+        new_password: password.value,
+      });
+      reset();
+      notice.value = "密码已重置，请使用新密码登录。";
+      return;
+    }
     const body = {
       username: username.value,
       password: password.value,
@@ -100,6 +134,7 @@ function submit() {
           : await request<Auth>("sessions", "POST", body);
     reset();
     profile.value = result.self;
+    changeSession(result.self.household.instance_key);
   });
 }
 function issue() {
@@ -110,6 +145,7 @@ function issue() {
       undefined,
       profile.value?.csrf_token,
     );
+    activeInvite.value = result.grant.id;
     link.value = location.origin + "/#invite=" + result.token;
     expires.value = date(result.grant.expires_at);
     copied.value = false;
@@ -148,6 +184,22 @@ function logout() {
       {{ profile.member.nickname }} ·
       {{ profile.member.is_admin ? "管理员" : "家庭成员" }}
     </p>
+    <SettingsPanel
+      :profile="profile"
+      @updated="profile = $event"
+      @changed="
+        reset();
+        notice = '密码已修改，请重新登录。';
+      "
+      @revoked="
+        (id) => {
+          if (id === activeInvite) {
+            link = '';
+            qr = '';
+          }
+        }
+      "
+    />
     <div v-if="profile.member.is_admin">
       <button v-if="!link" :disabled="busy" @click="issue">邀请加入餐桌</button>
       <template v-else>
@@ -181,9 +233,18 @@ function logout() {
           ? "创建我们的餐桌"
           : mode === "join"
             ? "加入餐桌"
-            : "欢迎回来"
+            : mode === "reset"
+              ? "重置密码"
+              : "欢迎回来"
       }}
     </h1>
+    <p v-if="notice" role="status">{{ notice }}</p>
+    <p v-if="mode === 'reset'">
+      确认当前服务器为 {{ host }}。重置后所有设备需要重新登录。
+    </p>
+    <p v-if="mode === 'login'">
+      忘记密码？请向管理员索取重置链接。管理员可通过服务器终端恢复。
+    </p>
     <p v-if="invitation && mode === 'join'">
       {{ invitation.household_name }} · {{ host }}<br />{{
         date(invitation.expires_at)
@@ -215,7 +276,7 @@ function logout() {
               placeholder="Asia/Shanghai"
           /></label>
         </template>
-        <label
+        <label v-if="mode !== 'reset'"
           >用户名<input
             v-model="username"
             autocomplete="username"
@@ -243,13 +304,15 @@ function logout() {
                 ? "创建餐桌"
                 : mode === "join"
                   ? "创建账号并加入"
-                  : "登录"
+                  : mode === "reset"
+                    ? "确认重置密码"
+                    : "登录"
           }}
         </button>
       </fieldset>
     </form>
     <button
-      v-if="mode === 'join'"
+      v-if="mode === 'join' || mode === 'reset'"
       class="secondary"
       :disabled="busy"
       @click="

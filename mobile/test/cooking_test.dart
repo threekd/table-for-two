@@ -1,0 +1,225 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:table_for_two/features/account/account_api.dart';
+import 'package:table_for_two/features/recipes/recipe_view.dart';
+
+import 'meals_test.dart' show Plans, meal, egg, mount, tap;
+
+final soup = {
+  ...egg('不加葱'),
+  'id': '2',
+  'dish_id': '2',
+  'name': '汤',
+  'has_steps': false,
+};
+
+class Kitchen extends Plans {
+  Kitchen() {
+    plans['1'] = meal('1', 'dinner', items: [egg('少盐'), soup]);
+    plans['2'] = meal('2', 'late_night', items: [egg('多葱')]);
+  }
+  int body = 1;
+  @override
+  Json get dish => {
+    ...super.dish,
+    'recipe': {...super.dish['recipe'] as Json, 'body_rev': body},
+  };
+  @override
+  Future<Json> call(
+    String origin,
+    String path, {
+    String method = 'POST',
+    Json? data,
+    Session? session,
+  }) async {
+    if (path == 'dishes/2') {
+      return {
+        ...dish,
+        'id': '2',
+        'name': '汤',
+        'recipe': null,
+        'has_steps': false,
+      };
+    }
+    if (path == 'meals/1' && !plans.containsKey('1')) {
+      throw const AccountError('已放弃', 410);
+    }
+    return super.call(
+      origin,
+      path,
+      method: method,
+      data: data,
+      session: session,
+    );
+  }
+}
+
+Future<void> start(WidgetTester t, Kitchen api) async {
+  t.view.physicalSize = const Size(390, 760);
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.resetPhysicalSize);
+  addTearDown(t.view.resetDevicePixelRatio);
+  await mount(t, api);
+  await tap(t, find.text('餐桌'));
+  await tap(t, find.text('洋葱炒鸡蛋'));
+}
+
+bool checked(WidgetTester t) =>
+    t.widget<Checkbox>(find.byType(Checkbox).first).value!;
+Future<void> swipe(WidgetTester t, double x) async {
+  await t.drag(find.byType(RecipeView), Offset(x, 0));
+  await t.pumpAndSettle();
+}
+
+void main() {
+  testWidgets(
+    'another member adds soup while reading and a completed table leaves the cooking choice intact',
+    (t) async {
+      final api = Kitchen();
+      api.plans['1'] = meal('1', 'dinner', items: [egg('少盐')]);
+      api.plans['3'] = {
+        ...meal('3', 'breakfast', items: [egg('')]),
+        'status': 'completed',
+      };
+      await start(t, api);
+      expect(find.text('汤'), findsNothing);
+      api.plans['1'] = meal('1', 'dinner', items: [egg('少盐'), soup]);
+      await t.pump(const Duration(seconds: 16));
+      await t.pumpAndSettle();
+      expect(find.text('汤'), findsOneWidget);
+      expect(find.text('本餐备注 · 少盐'), findsOneWidget);
+      await tap(t, find.byType(BackButton));
+      await tap(t, find.text('早餐'));
+      await tap(t, find.text('菜谱'));
+      expect(find.text('2026-01-01 · 晚餐'), findsOneWidget);
+      await t.enterText(find.byType(TextField), '鸡蛋');
+      await t.pump(const Duration(milliseconds: 350));
+      await t.pumpAndSettle();
+      expect(find.text('汤'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'empty plan routes to the right table and no meals still allows lookup',
+    (t) async {
+      final api = Kitchen()..plans.clear();
+      await mount(t, api);
+      await tap(t, find.text('菜谱'));
+      expect(find.byTooltip('切换本餐'), findsNothing);
+      expect(find.text('全部菜谱'), findsOneWidget);
+      api.plans['1'] = meal('1', 'dinner');
+      await tap(t, find.byTooltip('刷新'));
+      await tap(t, find.textContaining('去餐桌加菜'));
+      expect(find.text('去选菜'), findsOneWidget);
+      expect(find.text('查看菜谱'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets('one return after three switches, restores step and last dish', (
+    t,
+  ) async {
+    final api = Kitchen();
+    await start(t, api);
+    expect(find.text('本餐备注 · 少盐'), findsOneWidget);
+    await tap(t, find.text('食材清单'));
+    await tap(t, find.byType(Checkbox));
+    await t.ensureVisible(find.text('调味'));
+    await t.pumpAndSettle();
+    final y = t.getTopLeft(find.text('调味')).dy;
+    await swipe(t, -250);
+    expect(find.textContaining('待补充菜谱'), findsOneWidget);
+    expect(find.text('本餐备注 · 不加葱'), findsOneWidget);
+    await swipe(t, -250);
+    expect(find.textContaining('待补充菜谱'), findsOneWidget);
+    await tap(t, find.text('洋葱炒鸡蛋'));
+    expect(t.getTopLeft(find.text('调味')).dy, closeTo(y, 2));
+    await t.drag(find.byType(RecipeView), const Offset(0, 1450));
+    await t.pumpAndSettle();
+    expect(checked(t), isTrue);
+    expect(find.text('调料'), findsNothing);
+    await swipe(t, -250);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    await tap(t, find.text('查看菜谱'));
+    expect(find.text('本餐备注 · 不加葱'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('same dish in another meal and library has separate progress', (
+    t,
+  ) async {
+    await start(t, Kitchen());
+    await tap(t, find.byType(Checkbox));
+    await tap(t, find.byType(BackButton));
+    await tap(t, find.text('菜谱'));
+    await tap(t, find.byTooltip('切换本餐'));
+    await tap(t, find.textContaining('· 夜宵'));
+    await tap(t, find.text('洋葱炒鸡蛋').first);
+    expect(find.text('本餐备注 · 多葱'), findsOneWidget);
+    expect(checked(t), isFalse);
+    await tap(t, find.byType(BackButton));
+    await tap(t, find.text('洋葱炒鸡蛋').last);
+    expect(find.textContaining('本餐备注'), findsNothing);
+    expect(checked(t), isFalse);
+    await tap(t, find.byType(BackButton));
+    await tap(t, find.byTooltip('切换本餐'));
+    await tap(t, find.textContaining('· 晚餐'));
+    await tap(t, find.text('洋葱炒鸡蛋').first);
+    expect(checked(t), isTrue);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets(
+    'note edits and resume keep progress until explicit body upgrade',
+    (t) async {
+      final api = Kitchen();
+      await start(t, api);
+      await tap(t, find.byType(Checkbox));
+      api.plans['1']!['items'] = [egg('少油')];
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      await t.drag(find.byType(RecipeView), const Offset(0, 1450));
+      await t.pumpAndSettle();
+      expect(find.text('本餐备注 · 少油'), findsOneWidget);
+      expect(checked(t), isTrue);
+      api.body = 2;
+      await tap(t, find.byTooltip('刷新'));
+      expect(checked(t), isTrue);
+      await tap(t, find.textContaining('加载新版'));
+      expect(checked(t), isFalse);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  for (final event in ['跳过', '放弃', '开饭']) {
+    testWidgets('remote $event preserves text until explicit exit', (t) async {
+      final api = Kitchen();
+      await start(t, api);
+      await tap(t, find.byType(Checkbox));
+      if (event == '放弃') {
+        api.plans.remove('1');
+      } else if (event == '开饭') {
+        api.plans['1']!['status'] = 'completed';
+      } else {
+        api.plans['1']!['items'] = [
+          {...egg('少盐'), 'is_skipped': true},
+          soup,
+        ];
+      }
+      await t.pump(const Duration(seconds: 16));
+      await t.pumpAndSettle();
+      expect(find.text('调味'), findsOneWidget);
+      expect(checked(t), isTrue);
+      await tap(t, find.text('单独查阅'));
+      expect(checked(t), isFalse);
+      await tap(t, find.byType(BackButton));
+      if (event == '跳过') {
+        await tap(t, find.text('查看菜谱'));
+        expect(find.text('本餐备注 · 不加葱'), findsOneWidget);
+      } else {
+        await tap(t, find.text('菜谱'));
+        expect(find.textContaining('· 夜宵'), findsOneWidget);
+      }
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+}

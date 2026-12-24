@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,8 +10,9 @@ import 'account_api.dart';
 import 'connect_page.dart';
 import 'discovery.dart';
 import 'scan_page.dart';
+import 'settings_page.dart';
 
-enum Stage { restore, connect, create, login, paste, join, home }
+enum Stage { restore, connect, create, login, paste, join, reset, home }
 
 class AccountPage extends ConsumerStatefulWidget {
   const AccountPage({super.key});
@@ -30,10 +32,61 @@ class _AccountPageState extends ConsumerState<AccountPage> {
   bool busy = false;
   String? error, origin, inviteToken, family, issued, expiry;
   Session? session;
+  int generation = 0;
+  Future<bool>? checking;
+
+  Future<bool> verify(Session caller) async {
+    final active = session;
+    if (!mounted ||
+        active == null ||
+        caller.origin != active.origin ||
+        caller.token != active.token ||
+        caller.profile['household']?['instance_key'] !=
+            active.profile['household']?['instance_key'] ||
+        !setEquals(caller.features, active.features)) {
+      return false;
+    }
+    final current = generation;
+    final task = checking ??= inspectFeatures(active, current);
+    try {
+      return await task && current == generation && mounted;
+    } finally {
+      if (identical(task, checking)) checking = null;
+    }
+  }
+
+  Future<bool> inspectFeatures(Session active, int current) async {
+    try {
+      final features = await api.capabilities(active);
+      if (!mounted || current != generation || session == null) return false;
+      if (setEquals(active.features, features)) return true;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      setState(() {
+        generation++;
+        session = Session(
+          active.origin,
+          active.token,
+          session!.profile,
+          features,
+        );
+        issued = null;
+      });
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('服务功能已变化，已返回可用首页')));
+      return false;
+    } on AccountError catch (e) {
+      if (e.status == 401) {
+        if (mounted && current == generation) await clear();
+        return false;
+      }
+      rethrow;
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    api.verifyWrite = verify;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) restore();
     });
@@ -41,6 +94,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
 
   @override
   void dispose() {
+    api.verifyWrite = null;
     for (final c in [code, name, zone, username, password, link]) {
       c.dispose();
     }
@@ -71,6 +125,8 @@ class _AccountPageState extends ConsumerState<AccountPage> {
 
   void go(Stage next) {
     if (!mounted) return;
+    name.clear();
+    zone.text = 'Asia/Shanghai';
     code.clear();
     password.clear();
     link.clear();
@@ -98,6 +154,11 @@ class _AccountPageState extends ConsumerState<AccountPage> {
   });
 
   Future<void> clear() async {
+    generation++;
+    checking = null;
+    if (mounted) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    }
     session = null;
     go(Stage.login);
     await api.remember(origin!);
@@ -162,17 +223,62 @@ class _AccountPageState extends ConsumerState<AccountPage> {
   });
 
   Future<void> issue() => run(() async {
+    final current = generation;
     final result = await api.call(
       origin!,
       'admin/invitations',
       session: session,
     );
+    if (!mounted || current != generation) return;
     issued = '$origin/#invite=${result["token"]}';
     expiry = DateTime.parse(result['grant']['expires_at'])
         .toLocal()
         .toString()
         .substring(0, 16);
   });
+
+  Future<void> consume() => run(() async {
+    final token = resetToken(link.text, origin!);
+    if (token == null) throw const AccountError('请使用当前服务器发出的完整重置链接');
+    if (password.text.runes.length < 12 || password.text.runes.length > 128) {
+      throw const AccountError('新密码需要 12～128 个字符');
+    }
+    await api.call(
+      origin!,
+      'password-resets/consume',
+      data: {'token': token, 'new_password': password.text},
+    );
+    await clear();
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('密码已重置，请重新登录')));
+    }
+  });
+
+  Future<void> settings() async {
+    final current = generation;
+    final active = session!;
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SettingsPage(
+          api: api,
+          session: active,
+          onExpired: () async {
+            if (mounted && generation == current) await clear();
+          },
+          onUpdate: (s) {
+            if (mounted && generation == current && session != null) {
+              setState(() {
+                session = s;
+                issued = null;
+              });
+            }
+          },
+        ),
+      ),
+    );
+  }
 
   Future<void> logout() => run(() async {
     await api.call(
@@ -228,6 +334,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
       Stage.create => '创建我们的餐桌',
       Stage.login => '欢迎回来',
       Stage.paste => '使用邀请',
+      Stage.reset => '重置密码',
       Stage.join => '加入餐桌',
       Stage.home => session!.household,
       Stage.connect => '',
@@ -271,6 +378,16 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                       primary('检查邀请', () => inspect(link.text)),
                       TextButton(onPressed: scan, child: const Text('扫描邀请二维码')),
                     ],
+                    if (stage == Stage.reset) ...[
+                      const Text('请向管理员索取单次重置链接。管理员请在服务器终端重置。'),
+                      field('重置链接', link, secret: true),
+                      field('新密码（至少 12 个字符）', password, secret: true),
+                      primary('确认重置密码', consume),
+                      TextButton(
+                        onPressed: () => go(Stage.login),
+                        child: const Text('返回登录'),
+                      ),
+                    ],
                     if (stage == Stage.create) ...[
                       field('初始化码', code, secret: true),
                       field('餐桌名称', name),
@@ -308,6 +425,11 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                           onPressed: () => go(Stage.paste),
                           child: const Text('使用邀请'),
                         ),
+                      if (stage == Stage.login)
+                        TextButton(
+                          onPressed: () => go(Stage.reset),
+                          child: const Text('忘记密码'),
+                        ),
                       if (stage == Stage.join)
                         TextButton(
                           onPressed: () => go(Stage.login),
@@ -320,6 +442,10 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                         '${session!.nickname} · ${session!.admin ? "管理员" : "家庭成员"}',
                         textAlign: TextAlign.center,
                         style: const TextStyle(fontSize: 18),
+                      ),
+                      TextButton(
+                        onPressed: settings,
+                        child: const Text('账号与设置'),
                       ),
                       if (session!.admin && issued == null)
                         primary('邀请加入餐桌', issue),
@@ -373,11 +499,18 @@ class _AccountPageState extends ConsumerState<AccountPage> {
       ),
     );
     if (stage != Stage.home) return panel;
+    final current = generation;
+    final active = session!;
     return RecipeLibrary(
+      key: ValueKey(current),
+      onVerify: () => verify(active),
       session: session!,
       api: api,
       account: panel,
-      onExpired: clear,
+      onProfile: settings,
+      onExpired: () async {
+        if (mounted && current == generation) await clear();
+      },
     );
   }
 }

@@ -3,68 +3,151 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../account/account_api.dart';
 import 'recipes.dart';
+import '../../design/recipe_style.dart';
+import '../../design/dish_picture.dart';
 
-class RecipeHeading extends StatelessWidget {
-  final String text;
-  const RecipeHeading(this.text, {super.key});
-  @override
-  Widget build(BuildContext context) => Align(
-    alignment: Alignment.centerLeft,
-    child: Text(
-      text,
-      style: const TextStyle(
-        fontWeight: FontWeight.bold,
-        fontSize: 29,
-        decoration: TextDecoration.underline,
-        decorationThickness: 5,
-        decorationColor: Color(0xffffe698),
-      ),
-    ),
-  );
+class ReadingState {
+  bool ingredients = true, preparation = true;
+  final checked = <int>{};
+  double offset = 0;
+  (int, double)? step;
 }
 
 class RecipeView extends StatefulWidget {
   final Dish dish;
-  const RecipeView({super.key, required this.dish});
+  final ImageLoader? loadPhoto;
+  final ReadingState? reading;
+  final String? note;
+  const RecipeView({
+    super.key,
+    required this.dish,
+    this.loadPhoto,
+    this.reading,
+    this.note,
+  });
   @override
   State<RecipeView> createState() => _RecipeViewState();
 }
 
 class _RecipeViewState extends State<RecipeView> {
-  bool expanded = true;
-  final prepared = <int>{};
+  late final progress = widget.reading ?? ReadingState();
+  Set<int> get prepared => progress.checked;
+  late final scroll = ScrollController(
+    keepScrollOffset: false,
+    initialScrollOffset: progress.offset,
+  )..addListener(remember);
+  void remember() {
+    progress.offset = scroll.offset;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) saveStep();
+    });
+  }
 
-  Widget label(String text, {VoidCallback? toggle}) => Align(
-    alignment: Alignment.centerLeft,
-    child: Padding(
-      padding: const EdgeInsets.only(top: 19, bottom: 8),
-      child: InkWell(
-        onTap: toggle,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-          decoration: BoxDecoration(
-            color: const Color(0xffffdcd9),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                text,
-                style: const TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.bold,
+  @override
+  void initState() {
+    super.initState();
+    restoreStep();
+  }
+
+  @override
+  void didUpdateWidget(RecipeView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.note != oldWidget.note || widget.dish != oldWidget.dish) {
+      saveStep();
+      restoreStep();
+    }
+  }
+
+  void saveStep() {
+    if (!scroll.hasClients) return;
+    final viewport = context.findRenderObject() as RenderBox?;
+    if (viewport == null || !viewport.hasSize || !viewport.attached) return;
+    progress.step = null;
+    if (scroll.offset <= 0) return;
+    for (final entry in anchors.entries) {
+      final box = entry.value.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !box.attached || !box.hasSize) continue;
+      final y = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
+      if (y >= viewport.size.height || y + box.size.height <= 0) continue;
+      progress.step = (entry.key, y);
+      break;
+    }
+  }
+
+  void restoreStep() {
+    final anchor = progress.step;
+    if (anchor == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !scroll.hasClients) return;
+      final viewport = context.findRenderObject() as RenderBox?;
+      final box =
+          anchors[anchor.$1]?.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null ||
+          !box.attached ||
+          viewport == null ||
+          !viewport.attached) {
+        return;
+      }
+      final delta =
+          box.localToGlobal(Offset.zero, ancestor: viewport).dy - anchor.$2;
+      if (delta.isFinite && delta.abs() > .5) {
+        scroll.jumpTo(
+          (scroll.offset + delta).clamp(0.0, scroll.position.maxScrollExtent),
+        );
+      }
+    });
+  }
+
+  final anchors = <int, GlobalKey>{};
+  late RecipeStyle style;
+  (RecipeStyle, double)? layout;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    style = RecipeStyle.of(context);
+    final next = (style, MediaQuery.textScalerOf(context).scale(16));
+    if (layout != null && layout != next && scroll.hasClients) {
+      saveStep();
+      restoreStep();
+    }
+    layout = next;
+  }
+
+  @override
+  void dispose() {
+    scroll.dispose();
+    super.dispose();
+  }
+
+  Widget label(String text, {VoidCallback? toggle, bool expanded = true}) =>
+      Align(
+        alignment: Alignment.centerLeft,
+        child: Padding(
+          padding: const EdgeInsets.only(top: 12, bottom: 4),
+          child: InkWell(
+            onTap: toggle,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 46),
+              child: Align(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Swash(
+                  color: style.accent,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(child: Text(text, style: style.heading(21))),
+                      if (toggle != null)
+                        Icon(expanded ? Icons.expand_less : Icons.expand_more),
+                    ],
+                  ),
                 ),
               ),
-              if (toggle != null)
-                Icon(expanded ? Icons.expand_less : Icons.expand_more),
-            ],
+            ),
           ),
         ),
-      ),
-    ),
-  );
-
+      );
   Widget group(Json group) => LayoutBuilder(
     builder: (context, box) {
       final width = box.maxWidth;
@@ -77,11 +160,7 @@ class _RecipeViewState extends State<RecipeView> {
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: Text(
               group['title'],
-              style: const TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 17,
-                backgroundColor: Color(0xffffedb0),
-              ),
+              style: style.heading(19).copyWith(backgroundColor: style.marker),
             ),
           ),
           Wrap(
@@ -105,20 +184,19 @@ class _RecipeViewState extends State<RecipeView> {
   );
 
   Widget step(Json data, int number) => Container(
+    key: anchors.putIfAbsent(number, GlobalKey.new),
     padding: const EdgeInsets.symmetric(vertical: 11),
-    decoration: const BoxDecoration(
-      border: Border(bottom: BorderSide(color: Color(0xffdfd1c9))),
-    ),
+
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
           alignment: Alignment.center,
-          width: 25,
-          height: 25,
+          constraints: const BoxConstraints(minWidth: 27, minHeight: 27),
+          padding: const EdgeInsets.all(3),
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            border: Border.all(color: const Color(0xff614639)),
+            border: Border.all(color: style.ink),
           ),
           child: Text('$number'),
         ),
@@ -130,10 +208,9 @@ class _RecipeViewState extends State<RecipeView> {
               if (data['title'] != null)
                 Text(
                   data['title'],
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 18,
-                  ),
+                  style: style
+                      .heading(20)
+                      .copyWith(backgroundColor: style.accent),
                 ),
               if (rows(data, 'amounts').isNotEmpty)
                 Padding(
@@ -149,8 +226,8 @@ class _RecipeViewState extends State<RecipeView> {
                             children: [
                               TextSpan(
                                 text: a['amount'],
-                                style: const TextStyle(
-                                  backgroundColor: Color(0xffdff0cb),
+                                style: TextStyle(
+                                  backgroundColor: style.portion,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -172,6 +249,16 @@ class _RecipeViewState extends State<RecipeView> {
       ],
     ),
   );
+
+  String sourceName(Json source, int i) {
+    final label = switch (source['provider']) {
+      'bilibili' => 'B 站视频',
+      'xiaohongshu' => '小红书',
+      'xiachufang' => '下厨房',
+      _ => source['title'] ?? '查看原文',
+    };
+    return '${i + 1} · $label';
+  }
 
   Future<void> open(String url) async {
     final uri = Uri.tryParse(url);
@@ -196,10 +283,55 @@ class _RecipeViewState extends State<RecipeView> {
     final dish = widget.dish;
     final data = dish.content;
     return ListView(
+      controller: scroll,
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(21, 12, 21, 40),
+      scrollCacheExtent: widget.reading == null
+          ? null
+          : const ScrollCacheExtent.viewport(2),
       children: [
-        RecipeHeading(dish.name),
+        Row(
+          children: [
+            Expanded(child: RecipeHeading(dish.name)),
+            if (widget.loadPhoto != null &&
+                (dish.cover != null || dish.cutout != null))
+              DishPicture(
+                cover: dish.cover,
+                cutout: dish.cutout,
+                fetch: widget.loadPhoto!,
+              ),
+          ],
+        ),
+        if (widget.note?.isNotEmpty == true)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              '本餐备注 · ${widget.note}',
+              style: style.heading(17).copyWith(backgroundColor: style.marker),
+            ),
+          ),
+        if (dish.flavor != null || dish.tags.isNotEmpty)
+          Text(
+            [if (dish.flavor != null) dish.flavor!, ...dish.tags].join(' · '),
+            style: TextStyle(color: style.muted),
+          ),
+        if (dish.summary != null)
+          Text(
+            dish.summary!,
+            style: TextStyle(color: style.muted, height: 1.55),
+          ),
+        if (data != null && rows(data, 'sources').isNotEmpty)
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final (i, s) in rows(data, 'sources').indexed)
+                TextButton.icon(
+                  onPressed: () => open(s['url']),
+                  icon: const Icon(Icons.open_in_new, size: 17),
+                  label: Text(sourceName(s, i)),
+                ),
+            ],
+          ),
         if (!dish.hasSteps)
           const Padding(
             padding: EdgeInsets.only(top: 18),
@@ -208,35 +340,50 @@ class _RecipeViewState extends State<RecipeView> {
         if (data == null && dish.source != null) SelectableText(dish.source!),
         if (data != null) ...[
           if (rows(data, 'ingredient_groups').isNotEmpty)
-            label('食材清单', toggle: () => setState(() => expanded = !expanded)),
-          if (expanded)
+            label(
+              '食材清单',
+              expanded: progress.ingredients,
+              toggle: () =>
+                  setState(() => progress.ingredients = !progress.ingredients),
+            ),
+          if (progress.ingredients)
             for (final g in rows(data, 'ingredient_groups')) group(g),
-          if (rows(data, 'preparation').isNotEmpty) label('备菜'),
-          for (final (i, s) in rows(data, 'preparation').indexed)
-            CheckboxListTile(
-              value: prepared.contains(i),
-              controlAffinity: ListTileControlAffinity.leading,
-              contentPadding: EdgeInsets.zero,
-              visualDensity: VisualDensity.compact,
-              onChanged: (checked) => setState(() {
-                if (checked == true) {
-                  prepared.add(i);
-                } else {
-                  prepared.remove(i);
-                }
-              }),
-              title: Text(
-                [s['title'], s['text']].whereType<String>().join(' '),
-                style: TextStyle(
-                  fontSize: 16,
-                  decoration: prepared.contains(i)
-                      ? TextDecoration.lineThrough
-                      : null,
+          if (rows(data, 'preparation').isNotEmpty)
+            label(
+              '备菜',
+              expanded: progress.preparation,
+              toggle: () =>
+                  setState(() => progress.preparation = !progress.preparation),
+            ),
+          if (progress.preparation)
+            for (final (i, s) in rows(data, 'preparation').indexed)
+              CheckboxListTile(
+                value: prepared.contains(i),
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: EdgeInsets.zero,
+                visualDensity: VisualDensity.compact,
+                onChanged: (checked) => setState(() {
+                  if (checked == true) {
+                    prepared.add(i);
+                  } else {
+                    prepared.remove(i);
+                  }
+                }),
+                title: Text(
+                  [s['title'], s['text']].whereType<String>().join(' '),
+                  style: TextStyle(
+                    fontSize: 16,
+                    decoration: prepared.contains(i)
+                        ? TextDecoration.lineThrough
+                        : null,
+                  ),
                 ),
               ),
-            ),
           if (dish.hasSteps) label('做法'),
-          for (final (i, s) in rows(data, 'steps').indexed) step(s, i + 1),
+          for (final (i, s) in rows(data, 'steps').indexed) ...[
+            if (i > 0) const PaperRule(),
+            step(s, i + 1),
+          ],
           if (data['tips'].isNotEmpty) label('小贴士'),
           for (final tip in data['tips'])
             Text('· $tip', style: const TextStyle(fontSize: 16, height: 1.7)),

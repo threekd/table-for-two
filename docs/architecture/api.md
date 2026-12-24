@@ -1,5 +1,7 @@
 # Table for Two API 接口设计
 
+> **版本索引**　以下保留初版评审记录。v0.2 的范围、路径、权限与重试规则见已确认的 [API 增量设计](api-v0.2.md)和[增量数据契约](contracts-v0.2.md)。第 4～6 节的原版本号和未来字段仅供对照，已实现内容以 [OpenAPI 快照](../../contracts/openapi.json)为准。
+
 **状态：已通过审阅，正在分批实现。** 本文说明每个页面何时请求、谁可以操作、成功和失败后如何处理。字段见[数据契约](contracts.md)，业务依据见[产品需求](../product/requirements.md)和[已通过的数据库设计](database.md)。文中的 v0.x 是产品里程碑，所有路径都属于同一个 API 主版本。
 
 ## 从使用场景开始审阅
@@ -71,7 +73,7 @@ Web 使用同源 HttpOnly、Secure、SameSite=Lax 会话 Cookie。有会话的�
 | PATCH /dishes/{id}/listing | rev、is_listed | DishSummary。只改上架状态。批量上下架按菜分别提交和报告冲突 |
 | GET /dishes/{id}/imports | 分页，按导入时间倒序 | Page of ImportRecord。可查历史时间线和旧元数据 |
 | GET /dishes/{id}/imports/{import_id}/original | 无 | 下载指定原始文件，校验归属，原样保留字节 |
-| POST /dish-exports | dish_ids、format | 按所选 ID 导出已保存版本。单份 markdown 返回 .md，多份返回 ZIP。完整交换包使用 bundle，待扩展能力启用 |
+| POST /dish-exports | dish_ids、format | 按所选 1～100 个不同 ID 导出已保存版本。单份 markdown 返回 .md，多份返回 ZIP。完整交换包使用 bundle，待扩展能力启用 |
 
 菜单固定传 is_listed 为真，菜谱库不带该条件。v0.3 起详情支持 ETag 与 If-None-Match，未变化返回 304。校验范围涵盖返回的全部信息，包括分类标签展示名和解析版本。手机以实例、账号、菜品隔离缓存，304 更新校验时间。无缓存不能使用 304。401 进入重新登录，离线只在网络不可用时回读已缓存文字。
 
@@ -79,7 +81,7 @@ Web 使用同源 HttpOnly、Secure、SameSite=Lax 会话 Cookie。有会话的�
 
 | 方法与路径 | 输入 | 成功结果 |
 | --- | --- | --- |
-| GET /categories、GET /tags | 无 | Taxon 数组。分类按 position、id 排序，标签按名称键、id 排序 |
+| GET /categories、GET /tags | 无 | Taxon 数组，列表附带关联菜品数 dish_count。分类按 position、id 排序，标签按名称键、id 排序 |
 | POST /categories、POST /tags | name | 201 Taxon。新增分类排末尾 |
 | PATCH /categories/{id}、PATCH /tags/{id} | rev、name | Taxon。名称冲突返回 409 |
 | PUT /categories/order | items，每项含 id、rev | 返回完整分类数组。按输入顺序重排，缺项、重复或版本过期则整批拒绝 |
@@ -91,9 +93,9 @@ Web 使用同源 HttpOnly、Secure、SameSite=Lax 会话 Cookie。有会话的�
 
 | 方法与路径 | 输入 | 成功结果 |
 | --- | --- | --- |
-| POST /dish-imports/preview | multipart 单个 file | ImportPreview。逐份检查，无持久化写入 |
+| POST /dish-imports/preview | multipart 单个 file，可选 confirmed_name 用于改名复查 | ImportPreview。逐份检查，无持久化写入 |
 | POST /dish-imports/commit | multipart 原 file 与 ImportDecision | ImportResult。每个文件独立事务，新建 201、更新或重复跳过 200 |
-| POST /media | multipart 单个 file | 201 Media。仅生成待绑定资源，不自动修改菜品或餐次 |
+| POST /media | multipart 单个 file，可选查询参数 transparent=true 要求实际包含透明像素 | 201 Media。仅生成待绑定资源，不自动修改菜品或餐次 |
 | GET /media/{id}/content | variant 为 original 或 thumbnail，默认 thumbnail | 返回授权图片及实际媒体类型。待绑定仅上传者可读，已绑定检查可见业务引用 |
 
 浏览器用本地文件标识对应每一行。默认跳过模板、未确认项和冲突项。提交时服务端先核对原件摘要。完全相同的原件已成功归档且目标无歧义时，优先返回原有菜品标识并跳过，不覆盖之后的编辑。其余情况重新解析并比对解析版本、目标归属和目标 rev。文件、解析器或匹配结果变化时返回 409，要求重新预览。具体用例见[交换规范](../specifications/recipe-markdown.md)。

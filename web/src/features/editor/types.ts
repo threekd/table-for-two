@@ -20,10 +20,28 @@ export type Preview = {
   issues: { message: string; severity: string; line: number | null }[];
   can_save: boolean;
 };
+export type Taxon = {
+  id: string;
+  name: string;
+  rev: number;
+  dish_count?: number;
+};
+export type Media = {
+  id: string;
+  width: number;
+  height: number;
+  byte_size: number;
+  mime_type: string;
+};
+export type Options = { categories: Taxon[]; tags: Taxon[] };
 export type Summary = {
   id: string;
   name: string;
   rev: number;
+  tags: Taxon[];
+  category: Taxon | null;
+  cover: Media | null;
+  cutout: Media | null;
   summary: string | null;
   flavor: string | null;
   main_ingredients: string[];

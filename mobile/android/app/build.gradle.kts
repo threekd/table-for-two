@@ -4,6 +4,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Keep the isolated test entrypoint away from the daily app's storage.
+val pairTest = System.getenv("TFT_PAIR_TEST") == "1"
+check(pairTest || project.findProperty("target")?.toString()?.endsWith("device_pair.dart") != true) {
+    "Build device_pair.dart with TFT_PAIR_TEST=1 to use its separate Android package."
+}
+
 android {
     namespace = "dev.tablefortwo.table_for_two"
     compileSdk = flutter.compileSdkVersion
@@ -31,7 +37,7 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
+            applicationIdSuffix = if (pairTest) ".pair16" else ".debug"
         }
     }
 }

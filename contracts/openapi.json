@@ -1,6 +1,92 @@
 {
   "components": {
     "schemas": {
+      "Abandon": {
+        "additionalProperties": false,
+        "properties": {
+          "rev": {
+            "minimum": 1.0,
+            "title": "Rev",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rev"
+        ],
+        "title": "Abandon",
+        "type": "object"
+      },
+      "ActualItem": {
+        "additionalProperties": false,
+        "properties": {
+          "dish_id": {
+            "pattern": "^[1-9][0-9]{0,17}$",
+            "title": "Dish Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "dish_id"
+        ],
+        "title": "ActualItem",
+        "type": "object"
+      },
+      "Affected": {
+        "properties": {
+          "affected_count": {
+            "title": "Affected Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "affected_count"
+        ],
+        "title": "Affected",
+        "type": "object"
+      },
+      "AffectedItem": {
+        "properties": {
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "wish_count": {
+            "title": "Wish Count",
+            "type": "integer"
+          },
+          "wishes": {
+            "items": {
+              "$ref": "#/components/schemas/WishRef"
+            },
+            "title": "Wishes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "item_id",
+          "name",
+          "wish_count",
+          "wishes"
+        ],
+        "title": "AffectedItem",
+        "type": "object"
+      },
       "Amount": {
         "properties": {
           "amount": {
@@ -46,6 +132,67 @@
           "access_token"
         ],
         "title": "Auth",
+        "type": "object"
+      },
+      "Body_commit_api_v1_dish_imports_commit_post": {
+        "properties": {
+          "decision": {
+            "title": "Decision",
+            "type": "string"
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "decision"
+        ],
+        "title": "Body_commit_api_v1_dish_imports_commit_post",
+        "type": "object"
+      },
+      "Body_preview_api_v1_dish_imports_preview_post": {
+        "properties": {
+          "confirmed_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Name"
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_preview_api_v1_dish_imports_preview_post",
+        "type": "object"
+      },
+      "Body_upload_api_v1_media_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_api_v1_media_post",
         "type": "object"
       },
       "Bootstrap": {
@@ -97,6 +244,65 @@
           "timezone"
         ],
         "title": "Bootstrap",
+        "type": "object"
+      },
+      "Change": {
+        "additionalProperties": false,
+        "properties": {
+          "current_password": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Current Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "new_password": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 12,
+            "title": "New Password",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "new_password",
+          "current_password"
+        ],
+        "title": "Change",
+        "type": "object"
+      },
+      "Completion": {
+        "additionalProperties": false,
+        "properties": {
+          "actual_items": {
+            "items": {
+              "$ref": "#/components/schemas/ActualItem"
+            },
+            "title": "Actual Items",
+            "type": "array"
+          },
+          "photo_ids": {
+            "items": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "type": "string"
+            },
+            "title": "Photo Ids",
+            "type": "array"
+          },
+          "rev": {
+            "minimum": 1.0,
+            "title": "Rev",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rev",
+          "photo_ids",
+          "actual_items"
+        ],
+        "title": "Completion",
         "type": "object"
       },
       "Conflict": {
@@ -192,19 +398,212 @@
         "title": "Content",
         "type": "object"
       },
+      "Correction": {
+        "additionalProperties": false,
+        "properties": {
+          "actual_items": {
+            "items": {
+              "$ref": "#/components/schemas/ActualItem"
+            },
+            "title": "Actual Items",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "breakfast",
+              "lunch",
+              "dinner",
+              "late_night",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "meal_date": {
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "title": "Meal Date",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "rev": {
+            "minimum": 1.0,
+            "title": "Rev",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rev",
+          "actual_items"
+        ],
+        "title": "Correction",
+        "type": "object"
+      },
+      "CorrectionCommit": {
+        "additionalProperties": false,
+        "properties": {
+          "actual_items": {
+            "items": {
+              "$ref": "#/components/schemas/ActualItem"
+            },
+            "title": "Actual Items",
+            "type": "array"
+          },
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "impact_token": {
+            "title": "Impact Token",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "breakfast",
+              "lunch",
+              "dinner",
+              "late_night",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "meal_date": {
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "title": "Meal Date",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "rev": {
+            "minimum": 1.0,
+            "title": "Rev",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rev",
+          "actual_items",
+          "impact_token",
+          "confirmed"
+        ],
+        "title": "CorrectionCommit",
+        "type": "object"
+      },
+      "Counted": {
+        "properties": {
+          "dish_count": {
+            "title": "Dish Count",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "rev": {
+            "title": "Rev",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "rev",
+          "dish_count"
+        ],
+        "title": "Counted",
+        "type": "object"
+      },
       "Detail": {
         "properties": {
           "category": {
-            "title": "Category",
-            "type": "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Taxon"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "cover": {
-            "title": "Cover",
-            "type": "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Media"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "cutout": {
-            "title": "Cutout",
-            "type": "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Media"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "flavor": {
             "anyOf": [
@@ -224,6 +623,10 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "is_favorite": {
+            "title": "Is Favorite",
+            "type": "boolean"
           },
           "is_listed": {
             "title": "Is Listed",
@@ -267,8 +670,7 @@
           },
           "tags": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/Taxon"
             },
             "title": "Tags",
             "type": "array"
@@ -279,6 +681,7 @@
           }
         },
         "required": [
+          "is_favorite",
           "id",
           "rev",
           "name",
@@ -299,6 +702,7 @@
           "category_id": {
             "anyOf": [
               {
+                "pattern": "^[1-9][0-9]{0,17}$",
                 "type": "string"
               },
               {
@@ -310,6 +714,7 @@
           "cover_id": {
             "anyOf": [
               {
+                "pattern": "^[1-9][0-9]{0,17}$",
                 "type": "string"
               },
               {
@@ -321,6 +726,7 @@
           "cutout_id": {
             "anyOf": [
               {
+                "pattern": "^[1-9][0-9]{0,17}$",
                 "type": "string"
               },
               {
@@ -364,6 +770,7 @@
           },
           "tag_ids": {
             "items": {
+              "pattern": "^[1-9][0-9]{0,17}$",
               "type": "string"
             },
             "title": "Tag Ids",
@@ -432,6 +839,102 @@
         "title": "Error",
         "type": "object"
       },
+      "Export": {
+        "additionalProperties": false,
+        "properties": {
+          "dish_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Dish Ids",
+            "type": "array"
+          },
+          "format": {
+            "const": "markdown",
+            "title": "Format",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dish_ids",
+          "format"
+        ],
+        "title": "Export",
+        "type": "object"
+      },
+      "Family": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "rev": {
+            "exclusiveMinimum": 0.0,
+            "title": "Rev",
+            "type": "integer"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          }
+        },
+        "required": [
+          "rev"
+        ],
+        "title": "Family",
+        "type": "object"
+      },
+      "FavoriteState": {
+        "properties": {
+          "dish_id": {
+            "title": "Dish Id",
+            "type": "string"
+          },
+          "is_favorite": {
+            "title": "Is Favorite",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dish_id",
+          "is_favorite"
+        ],
+        "title": "FavoriteState",
+        "type": "object"
+      },
+      "FavoriteWrite": {
+        "additionalProperties": false,
+        "properties": {
+          "is_favorite": {
+            "title": "Is Favorite",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "is_favorite"
+        ],
+        "title": "FavoriteWrite",
+        "type": "object"
+      },
       "Grant": {
         "properties": {
           "created_at": {
@@ -447,14 +950,22 @@
             "type": "string"
           },
           "kind": {
-            "const": "invite",
             "default": "invite",
+            "enum": [
+              "invite",
+              "reset"
+            ],
             "title": "Kind",
             "type": "string"
           },
           "status": {
-            "const": "active",
             "default": "active",
+            "enum": [
+              "active",
+              "used",
+              "expired",
+              "revoked"
+            ],
             "title": "Status",
             "type": "string"
           }
@@ -504,6 +1015,55 @@
         "title": "Group",
         "type": "object"
       },
+      "History": {
+        "properties": {
+          "date_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Text"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "raw": {
+            "title": "Raw",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "version",
+          "date_text",
+          "kind",
+          "raw"
+        ],
+        "title": "History",
+        "type": "object"
+      },
       "Household": {
         "properties": {
           "instance_key": {
@@ -535,6 +1095,131 @@
           "rev"
         ],
         "title": "Household",
+        "type": "object"
+      },
+      "Impact": {
+        "properties": {
+          "affected": {
+            "items": {
+              "$ref": "#/components/schemas/AffectedItem"
+            },
+            "title": "Affected",
+            "type": "array"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "impact_token": {
+            "title": "Impact Token",
+            "type": "string"
+          },
+          "requires_confirmation": {
+            "title": "Requires Confirmation",
+            "type": "boolean"
+          },
+          "restorable": {
+            "items": {
+              "$ref": "#/components/schemas/MealItem"
+            },
+            "title": "Restorable",
+            "type": "array"
+          },
+          "rev": {
+            "title": "Rev",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rev",
+          "impact_token",
+          "expires_at",
+          "requires_confirmation",
+          "affected",
+          "restorable"
+        ],
+        "title": "Impact",
+        "type": "object"
+      },
+      "ImportPreview": {
+        "properties": {
+          "content_digest": {
+            "title": "Content Digest",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/History"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/app__modules__recipes__parser__Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "template",
+              "invalid",
+              "dish_only",
+              "recipe"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/Match"
+            },
+            "title": "Matches",
+            "type": "array"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          },
+          "parser_version": {
+            "default": "1",
+            "title": "Parser Version",
+            "type": "string"
+          },
+          "preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Preview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suggested_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Name"
+          }
+        },
+        "required": [
+          "filename",
+          "content_digest",
+          "kind"
+        ],
+        "title": "ImportPreview",
         "type": "object"
       },
       "Ingredient": {
@@ -630,6 +1315,34 @@
         "title": "Invitation",
         "type": "object"
       },
+      "Invitations": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Grant"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Invitations",
+        "type": "object"
+      },
       "Invite": {
         "additionalProperties": false,
         "properties": {
@@ -644,6 +1357,221 @@
           "token"
         ],
         "title": "Invite",
+        "type": "object"
+      },
+      "ItemAdd": {
+        "additionalProperties": false,
+        "properties": {
+          "dish_id": {
+            "pattern": "^[1-9][0-9]{0,17}$",
+            "title": "Dish Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "dish_id"
+        ],
+        "title": "ItemAdd",
+        "type": "object"
+      },
+      "ItemEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "is_skipped": {
+            "title": "Is Skipped",
+            "type": "boolean"
+          },
+          "item_id": {
+            "pattern": "^[1-9][0-9]{0,17}$",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "item_id"
+        ],
+        "title": "ItemEdit",
+        "type": "object"
+      },
+      "JournalCard": {
+        "properties": {
+          "completed_at": {
+            "title": "Completed At",
+            "type": "string"
+          },
+          "cover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Media"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dishes": {
+            "items": {
+              "$ref": "#/components/schemas/JournalDish"
+            },
+            "title": "Dishes",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "breakfast",
+              "lunch",
+              "dinner",
+              "late_night",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "meal_date": {
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "title": "Meal Date",
+            "type": "string"
+          },
+          "meal_id": {
+            "title": "Meal Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "rev": {
+            "title": "Rev",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "meal_id",
+          "rev",
+          "meal_date",
+          "kind",
+          "name",
+          "completed_at",
+          "cover",
+          "dishes"
+        ],
+        "title": "JournalCard",
+        "type": "object"
+      },
+      "JournalDetail": {
+        "properties": {
+          "meal": {
+            "$ref": "#/components/schemas/Meal"
+          }
+        },
+        "required": [
+          "meal"
+        ],
+        "title": "JournalDetail",
+        "type": "object"
+      },
+      "JournalDish": {
+        "properties": {
+          "cover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Media"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cutout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Media"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dish_id": {
+            "title": "Dish Id",
+            "type": "string"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "dish_id",
+          "name",
+          "cover",
+          "cutout"
+        ],
+        "title": "JournalDish",
+        "type": "object"
+      },
+      "JournalPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JournalCard"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "JournalPage",
         "type": "object"
       },
       "Limits": {
@@ -675,6 +1603,26 @@
           "image_types"
         ],
         "title": "Limits",
+        "type": "object"
+      },
+      "Listing": {
+        "additionalProperties": false,
+        "properties": {
+          "is_listed": {
+            "title": "Is Listed",
+            "type": "boolean"
+          },
+          "rev": {
+            "minimum": 1.0,
+            "title": "Rev",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rev",
+          "is_listed"
+        ],
+        "title": "Listing",
         "type": "object"
       },
       "Login": {
@@ -709,11 +1657,565 @@
         "title": "Login",
         "type": "object"
       },
+      "Match": {
+        "properties": {
+          "dish": {
+            "$ref": "#/components/schemas/Summary"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dish",
+          "reasons"
+        ],
+        "title": "Match",
+        "type": "object"
+      },
+      "Meal": {
+        "properties": {
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "dish_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Dish Names",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "item_count": {
+            "title": "Item Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MealItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "breakfast",
+              "lunch",
+              "dinner",
+              "late_night",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "meal_date": {
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "title": "Meal Date",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/Media"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "rev": {
+            "title": "Rev",
+            "type": "integer"
+          },
+          "skipped_count": {
+            "title": "Skipped Count",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "completed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rev",
+          "meal_date",
+          "kind",
+          "name",
+          "note",
+          "status",
+          "created_at",
+          "updated_at",
+          "completed_at",
+          "item_count",
+          "skipped_count",
+          "dish_names",
+          "items",
+          "photos"
+        ],
+        "title": "Meal",
+        "type": "object"
+      },
+      "MealChange": {
+        "additionalProperties": false,
+        "properties": {
+          "add": {
+            "items": {
+              "$ref": "#/components/schemas/ItemAdd"
+            },
+            "title": "Add",
+            "type": "array"
+          },
+          "edit": {
+            "items": {
+              "$ref": "#/components/schemas/ItemEdit"
+            },
+            "title": "Edit",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "breakfast",
+              "lunch",
+              "dinner",
+              "late_night",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "meal_date": {
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "title": "Meal Date",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "rev": {
+            "minimum": 1.0,
+            "title": "Rev",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rev"
+        ],
+        "title": "MealChange",
+        "type": "object"
+      },
+      "MealCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ItemAdd"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "breakfast",
+              "lunch",
+              "dinner",
+              "late_night",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "meal_date": {
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "title": "Meal Date",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "MealCreate",
+        "type": "object"
+      },
+      "MealItem": {
+        "properties": {
+          "cover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Media"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cutout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Media"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dish_id": {
+            "title": "Dish Id",
+            "type": "string"
+          },
+          "has_steps": {
+            "title": "Has Steps",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_actual": {
+            "title": "Is Actual",
+            "type": "boolean"
+          },
+          "is_listed": {
+            "title": "Is Listed",
+            "type": "boolean"
+          },
+          "is_skipped": {
+            "title": "Is Skipped",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "id",
+          "dish_id",
+          "name",
+          "note",
+          "is_skipped",
+          "is_actual",
+          "is_listed",
+          "has_steps",
+          "cover",
+          "cutout"
+        ],
+        "title": "MealItem",
+        "type": "object"
+      },
+      "MealPage": {
+        "properties": {
+          "household_today": {
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "title": "Household Today",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MealSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "household_today"
+        ],
+        "title": "MealPage",
+        "type": "object"
+      },
+      "MealPhotos": {
+        "additionalProperties": false,
+        "properties": {
+          "photo_ids": {
+            "items": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "type": "string"
+            },
+            "title": "Photo Ids",
+            "type": "array"
+          },
+          "rev": {
+            "minimum": 1.0,
+            "title": "Rev",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rev",
+          "photo_ids"
+        ],
+        "title": "MealPhotos",
+        "type": "object"
+      },
+      "MealSummary": {
+        "properties": {
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "dish_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Dish Names",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "item_count": {
+            "title": "Item Count",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "breakfast",
+              "lunch",
+              "dinner",
+              "late_night",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "meal_date": {
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "title": "Meal Date",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "rev": {
+            "title": "Rev",
+            "type": "integer"
+          },
+          "skipped_count": {
+            "title": "Skipped Count",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "completed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rev",
+          "meal_date",
+          "kind",
+          "name",
+          "note",
+          "status",
+          "created_at",
+          "updated_at",
+          "completed_at",
+          "item_count",
+          "skipped_count",
+          "dish_names"
+        ],
+        "title": "MealSummary",
+        "type": "object"
+      },
+      "Media": {
+        "properties": {
+          "byte_size": {
+            "title": "Byte Size",
+            "type": "integer"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mime_type": {
+            "title": "Mime Type",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "mime_type",
+          "byte_size",
+          "width",
+          "height"
+        ],
+        "title": "Media",
+        "type": "object"
+      },
       "Member": {
         "properties": {
           "avatar": {
-            "title": "Avatar",
-            "type": "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Media"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "title": "Id",
@@ -746,6 +2248,111 @@
         "title": "Member",
         "type": "object"
       },
+      "Members": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Member"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Members",
+        "type": "object"
+      },
+      "Merge": {
+        "additionalProperties": false,
+        "properties": {
+          "rev": {
+            "minimum": 1.0,
+            "title": "Rev",
+            "type": "integer"
+          },
+          "target_id": {
+            "pattern": "^[1-9][0-9]{0,17}$",
+            "title": "Target Id",
+            "type": "string"
+          },
+          "target_rev": {
+            "minimum": 1.0,
+            "title": "Target Rev",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rev",
+          "target_id",
+          "target_rev"
+        ],
+        "title": "Merge",
+        "type": "object"
+      },
+      "Merged": {
+        "properties": {
+          "affected_count": {
+            "title": "Affected Count",
+            "type": "integer"
+          },
+          "tag": {
+            "$ref": "#/components/schemas/Taxon"
+          }
+        },
+        "required": [
+          "affected_count",
+          "tag"
+        ],
+        "title": "Merged",
+        "type": "object"
+      },
+      "Name": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "Name",
+        "type": "object"
+      },
+      "Order": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Position"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "Order",
+        "type": "object"
+      },
       "Page": {
         "properties": {
           "items": {
@@ -772,6 +2379,67 @@
           "next_cursor"
         ],
         "title": "Page",
+        "type": "object"
+      },
+      "Personal": {
+        "additionalProperties": false,
+        "properties": {
+          "avatar_id": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9][0-9]{0,17}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Id"
+          },
+          "nickname": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
+          "rev": {
+            "exclusiveMinimum": 0.0,
+            "title": "Rev",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rev"
+        ],
+        "title": "Personal",
+        "type": "object"
+      },
+      "Position": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "pattern": "^[1-9][0-9]{0,17}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "rev": {
+            "minimum": 1.0,
+            "title": "Rev",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rev",
+          "id"
+        ],
+        "title": "Position",
         "type": "object"
       },
       "Preview": {
@@ -886,6 +2554,71 @@
         "title": "Recipe",
         "type": "object"
       },
+      "Record": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/History"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "filename",
+          "created_at",
+          "metadata",
+          "history"
+        ],
+        "title": "Record",
+        "type": "object"
+      },
+      "Records": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Record"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Records",
+        "type": "object"
+      },
       "Redeem": {
         "additionalProperties": false,
         "properties": {
@@ -925,12 +2658,35 @@
         "title": "Redeem",
         "type": "object"
       },
+      "Rename": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "rev": {
+            "minimum": 1.0,
+            "title": "Rev",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rev",
+          "name"
+        ],
+        "title": "Rename",
+        "type": "object"
+      },
       "Replacement": {
         "additionalProperties": false,
         "properties": {
           "category_id": {
             "anyOf": [
               {
+                "pattern": "^[1-9][0-9]{0,17}$",
                 "type": "string"
               },
               {
@@ -942,6 +2698,7 @@
           "cover_id": {
             "anyOf": [
               {
+                "pattern": "^[1-9][0-9]{0,17}$",
                 "type": "string"
               },
               {
@@ -953,6 +2710,7 @@
           "cutout_id": {
             "anyOf": [
               {
+                "pattern": "^[1-9][0-9]{0,17}$",
                 "type": "string"
               },
               {
@@ -1000,6 +2758,7 @@
           },
           "tag_ids": {
             "items": {
+              "pattern": "^[1-9][0-9]{0,17}$",
               "type": "string"
             },
             "title": "Tag Ids",
@@ -1018,6 +2777,81 @@
           "rev"
         ],
         "title": "Replacement",
+        "type": "object"
+      },
+      "Reset": {
+        "additionalProperties": false,
+        "properties": {
+          "new_password": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 12,
+            "title": "New Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "token": {
+            "format": "password",
+            "title": "Token",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "new_password",
+          "token"
+        ],
+        "title": "Reset",
+        "type": "object"
+      },
+      "Result": {
+        "properties": {
+          "dish": {
+            "$ref": "#/components/schemas/Summary"
+          },
+          "import_id": {
+            "title": "Import Id",
+            "type": "string"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/app__modules__recipes__parser__Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "outcome": {
+            "enum": [
+              "created",
+              "updated",
+              "skipped"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "dish",
+          "import_id",
+          "issues"
+        ],
+        "title": "Result",
+        "type": "object"
+      },
+      "Revision": {
+        "additionalProperties": false,
+        "properties": {
+          "rev": {
+            "minimum": 1.0,
+            "title": "Rev",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rev"
+        ],
+        "title": "Revision",
         "type": "object"
       },
       "Section": {
@@ -1121,16 +2955,34 @@
       "Summary": {
         "properties": {
           "category": {
-            "title": "Category",
-            "type": "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Taxon"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "cover": {
-            "title": "Cover",
-            "type": "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Media"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "cutout": {
-            "title": "Cutout",
-            "type": "null"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Media"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "flavor": {
             "anyOf": [
@@ -1150,6 +3002,10 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "is_favorite": {
+            "title": "Is Favorite",
+            "type": "boolean"
           },
           "is_listed": {
             "title": "Is Listed",
@@ -1183,8 +3039,7 @@
           },
           "tags": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/Taxon"
             },
             "title": "Tags",
             "type": "array"
@@ -1195,6 +3050,7 @@
           }
         },
         "required": [
+          "is_favorite",
           "id",
           "rev",
           "name",
@@ -1206,6 +3062,460 @@
           "updated_at"
         ],
         "title": "Summary",
+        "type": "object"
+      },
+      "Taxon": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "rev": {
+            "title": "Rev",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "rev"
+        ],
+        "title": "Taxon",
+        "type": "object"
+      },
+      "Wish": {
+        "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "dish": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Summary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fulfilled_date": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fulfilled Date"
+          },
+          "fulfilled_item_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fulfilled Item Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Media"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meal Id"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "rev": {
+            "title": "Rev",
+            "type": "integer"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "learning",
+              "fulfilled"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rev",
+          "name",
+          "note",
+          "source_url",
+          "image",
+          "dish",
+          "state",
+          "fulfilled_date",
+          "fulfilled_item_id",
+          "meal_id",
+          "archived_at",
+          "updated_at"
+        ],
+        "title": "Wish",
+        "type": "object"
+      },
+      "WishChange": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "dish_id": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9][0-9]{0,17}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dish Id"
+          },
+          "fulfilled_date": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fulfilled Date"
+          },
+          "fulfilled_item_id": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9][0-9]{0,17}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fulfilled Item Id"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9][0-9]{0,17}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Id"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "rev": {
+            "minimum": 1.0,
+            "title": "Rev",
+            "type": "integer"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "learning",
+              "fulfilled"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rev"
+        ],
+        "title": "WishChange",
+        "type": "object"
+      },
+      "WishCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "dish_id": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9][0-9]{0,17}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dish Id"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9][0-9]{0,17}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Id"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "WishCreate",
+        "type": "object"
+      },
+      "WishDishCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "category_id": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9][0-9]{0,17}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "rev": {
+            "minimum": 1.0,
+            "title": "Rev",
+            "type": "integer"
+          },
+          "tag_ids": {
+            "items": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "type": "string"
+            },
+            "title": "Tag Ids",
+            "type": "array"
+          },
+          "use_image": {
+            "default": false,
+            "title": "Use Image",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "rev",
+          "name"
+        ],
+        "title": "WishDishCreate",
+        "type": "object"
+      },
+      "WishDishResult": {
+        "properties": {
+          "dish": {
+            "$ref": "#/components/schemas/Summary"
+          },
+          "wish": {
+            "$ref": "#/components/schemas/Wish"
+          }
+        },
+        "required": [
+          "wish",
+          "dish"
+        ],
+        "title": "WishDishResult",
+        "type": "object"
+      },
+      "WishPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Wish"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "WishPage",
+        "type": "object"
+      },
+      "WishRef": {
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rev": {
+            "title": "Rev",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "rev",
+          "name",
+          "archived"
+        ],
+        "title": "WishRef",
         "type": "object"
       },
       "app__main__Issue": {
@@ -1327,7 +3637,127 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/admin/household": {
+      "get": {
+        "operationId": "get_family_api_v1_admin_household_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Household"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Get Family"
+      },
+      "patch": {
+        "operationId": "update_family_api_v1_admin_household_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Family"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Household"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Update Family"
+      }
+    },
     "/api/v1/admin/invitations": {
+      "get": {
+        "operationId": "invitations_api_v1_admin_invitations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invitations"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Invitations"
+      },
       "post": {
         "operationId": "invite_api_v1_admin_invitations_post",
         "responses": {
@@ -1353,6 +3783,135 @@
           }
         },
         "summary": "Invite"
+      }
+    },
+    "/api/v1/admin/invitations/{id}": {
+      "delete": {
+        "operationId": "revoke_api_v1_admin_invitations__id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Revoke"
+      }
+    },
+    "/api/v1/admin/members": {
+      "get": {
+        "operationId": "members_api_v1_admin_members_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Members"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Members"
+      }
+    },
+    "/api/v1/admin/members/{id}/password-resets": {
+      "post": {
+        "operationId": "reset_link_api_v1_admin_members__id__password_resets_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantIssue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Reset Link"
       }
     },
     "/api/v1/bootstrap": {
@@ -1391,6 +3950,333 @@
           }
         },
         "summary": "Bootstrap"
+      }
+    },
+    "/api/v1/categories": {
+      "get": {
+        "operationId": "list_categories_api_v1_categories_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Counted"
+                  },
+                  "title": "Response List Categories Api V1 Categories Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "List Categories"
+      },
+      "post": {
+        "operationId": "add_categories_api_v1_categories_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Name"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Taxon"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Add Categories"
+      }
+    },
+    "/api/v1/categories/order": {
+      "put": {
+        "operationId": "order_api_v1_categories_order_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Order"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Taxon"
+                  },
+                  "title": "Response Order Api V1 Categories Order Put",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Order"
+      }
+    },
+    "/api/v1/categories/{item_id}": {
+      "patch": {
+        "operationId": "rename_categories_api_v1_categories__item_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rename"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Taxon"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Rename Categories"
+      }
+    },
+    "/api/v1/categories/{item_id}/remove": {
+      "post": {
+        "operationId": "remove_categories_api_v1_categories__item_id__remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Revision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Affected"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Remove Categories"
+      }
+    },
+    "/api/v1/dish-exports": {
+      "post": {
+        "operationId": "export_api_v1_dish_exports_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Export"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Export"
+      }
+    },
+    "/api/v1/dish-imports/commit": {
+      "post": {
+        "operationId": "commit_api_v1_dish_imports_commit_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_commit_api_v1_dish_imports_commit_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Commit"
+      }
+    },
+    "/api/v1/dish-imports/preview": {
+      "post": {
+        "operationId": "preview_api_v1_dish_imports_preview_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_preview_api_v1_dish_imports_preview_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Preview"
       }
     },
     "/api/v1/dishes": {
@@ -1433,6 +4319,74 @@
               "default": "",
               "title": "Q",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,17}$",
+                  "type": "string"
+                },
+                {
+                  "const": "unassigned",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tag_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,17}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tag_ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "pattern": "^[1-9][0-9]{0,17}$",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag Ids"
+            }
+          },
+          {
+            "in": "query",
+            "name": "favorites_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Favorites Only",
+              "type": "boolean"
             }
           },
           {
@@ -1615,6 +4569,213 @@
         "summary": "Replace"
       }
     },
+    "/api/v1/dishes/{dish_id}/favorite": {
+      "put": {
+        "operationId": "favorite_api_v1_dishes__dish_id__favorite_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dish_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Dish Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FavoriteWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FavoriteState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Favorite"
+      }
+    },
+    "/api/v1/dishes/{dish_id}/imports": {
+      "get": {
+        "operationId": "records_api_v1_dishes__dish_id__imports_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dish_id",
+            "required": true,
+            "schema": {
+              "title": "Dish Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Records"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Records"
+      }
+    },
+    "/api/v1/dishes/{dish_id}/imports/{import_id}/original": {
+      "get": {
+        "operationId": "original_api_v1_dishes__dish_id__imports__import_id__original_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dish_id",
+            "required": true,
+            "schema": {
+              "title": "Dish Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "title": "Import Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Original"
+      }
+    },
+    "/api/v1/dishes/{dish_id}/listing": {
+      "patch": {
+        "operationId": "listing_api_v1_dishes__dish_id__listing_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dish_id",
+            "required": true,
+            "schema": {
+              "title": "Dish Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Listing"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Summary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Listing"
+      }
+    },
     "/api/v1/instance": {
       "get": {
         "operationId": "discover_api_v1_instance_get",
@@ -1719,6 +4880,155 @@
         "summary": "Redeem"
       }
     },
+    "/api/v1/journal": {
+      "get": {
+        "operationId": "journal_api_v1_journal_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dish_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,17}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dish Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Journal"
+      }
+    },
+    "/api/v1/journal/{meal_id}": {
+      "get": {
+        "operationId": "journal_detail_api_v1_journal__meal_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meal_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Meal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Journal Detail"
+      }
+    },
     "/api/v1/me": {
       "get": {
         "operationId": "me_api_v1_me_get",
@@ -1745,6 +5055,722 @@
           }
         },
         "summary": "Me"
+      },
+      "patch": {
+        "operationId": "update_me_api_v1_me_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Personal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Update Me"
+      }
+    },
+    "/api/v1/me/password": {
+      "post": {
+        "operationId": "change_password_api_v1_me_password_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Change"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Change Password"
+      }
+    },
+    "/api/v1/meals": {
+      "get": {
+        "operationId": "list_meals_api_v1_meals_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                  "type": "string"
+                },
+                {
+                  "const": "today",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                  "type": "string"
+                },
+                {
+                  "const": "today",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "active",
+                    "completed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MealPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "List Meals"
+      },
+      "post": {
+        "operationId": "create_api_v1_meals_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true,
+            "schema": {
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MealCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Meal"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Idempotent-Replay": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Meal"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Create"
+      }
+    },
+    "/api/v1/meals/{meal_id}": {
+      "get": {
+        "operationId": "get_meal_api_v1_meals__meal_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meal_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Meal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Meal"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Get Meal"
+      },
+      "patch": {
+        "operationId": "change_api_v1_meals__meal_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meal_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Meal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MealChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Meal"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Change"
+      }
+    },
+    "/api/v1/meals/{meal_id}/abandon": {
+      "post": {
+        "operationId": "abandon_api_v1_meals__meal_id__abandon_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meal_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Meal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Abandon"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Abandon"
+      }
+    },
+    "/api/v1/meals/{meal_id}/complete": {
+      "post": {
+        "operationId": "complete_api_v1_meals__meal_id__complete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meal_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Meal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Completion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Meal"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Idempotent-Replay": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Complete"
+      }
+    },
+    "/api/v1/meals/{meal_id}/corrections/commit": {
+      "post": {
+        "operationId": "commit_api_v1_meals__meal_id__corrections_commit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meal_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Meal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionCommit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Meal"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Commit"
+      }
+    },
+    "/api/v1/meals/{meal_id}/corrections/preview": {
+      "post": {
+        "operationId": "preview_api_v1_meals__meal_id__corrections_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meal_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Meal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Correction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Impact"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Preview"
+      }
+    },
+    "/api/v1/meals/{meal_id}/photos": {
+      "put": {
+        "operationId": "photos_api_v1_meals__meal_id__photos_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meal_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Meal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MealPhotos"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Meal"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Photos"
+      }
+    },
+    "/api/v1/media": {
+      "post": {
+        "operationId": "upload_api_v1_media_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "transparent",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Transparent",
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_api_v1_media_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Media"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Upload"
+      }
+    },
+    "/api/v1/media/{media_id}/content": {
+      "get": {
+        "operationId": "content_api_v1_media__media_id__content_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "media_id",
+            "required": true,
+            "schema": {
+              "title": "Media Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "variant",
+            "required": false,
+            "schema": {
+              "default": "thumbnail",
+              "enum": [
+                "original",
+                "thumbnail"
+              ],
+              "title": "Variant",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Content"
+      }
+    },
+    "/api/v1/password-resets/consume": {
+      "post": {
+        "operationId": "consume_api_v1_password_resets_consume_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reset"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Consume"
       }
     },
     "/api/v1/recipe-previews": {
@@ -1842,6 +5868,487 @@
           }
         },
         "summary": "Logout"
+      }
+    },
+    "/api/v1/tags": {
+      "get": {
+        "operationId": "list_tags_api_v1_tags_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Counted"
+                  },
+                  "title": "Response List Tags Api V1 Tags Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "List Tags"
+      },
+      "post": {
+        "operationId": "add_tags_api_v1_tags_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Name"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Taxon"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Add Tags"
+      }
+    },
+    "/api/v1/tags/{item_id}": {
+      "patch": {
+        "operationId": "rename_tags_api_v1_tags__item_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rename"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Taxon"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Rename Tags"
+      }
+    },
+    "/api/v1/tags/{item_id}/merge": {
+      "post": {
+        "operationId": "merge_api_v1_tags__item_id__merge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Merge"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Merged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Merge"
+      }
+    },
+    "/api/v1/tags/{item_id}/remove": {
+      "post": {
+        "operationId": "remove_tags_api_v1_tags__item_id__remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Revision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Affected"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Remove Tags"
+      }
+    },
+    "/api/v1/wishes": {
+      "get": {
+        "operationId": "list_wishes_api_v1_wishes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "learning",
+                    "fulfilled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Archived",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WishPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "List Wishes"
+      },
+      "post": {
+        "operationId": "create_wish_api_v1_wishes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WishCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Wish"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Create Wish"
+      }
+    },
+    "/api/v1/wishes/{wish_id}": {
+      "get": {
+        "operationId": "get_wish_api_v1_wishes__wish_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wish_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Wish Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Wish"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Get Wish"
+      },
+      "patch": {
+        "operationId": "change_wish_api_v1_wishes__wish_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wish_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Wish Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WishChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Wish"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Change Wish"
+      }
+    },
+    "/api/v1/wishes/{wish_id}/create-dish": {
+      "post": {
+        "operationId": "create_dish_api_v1_wishes__wish_id__create_dish_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wish_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Wish Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WishDishCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WishDishResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Create Dish"
       }
     }
   }

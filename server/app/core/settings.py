@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="TFT_")
     environment: Literal["development", "test", "production"] = "production"
     db_path: Path = Path(__file__).resolve().parents[3] / ".local" / "family.sqlite3"
+    web_dir: Path | None = None
     server_url: str = "https://localhost:5173"
 
     @model_validator(mode="after")

@@ -40,7 +40,116 @@ class FakeApi extends AccountApi {
   }
 }
 
+class SwitchedApi extends AccountApi {
+  SwitchedApi() : super(Dio(), const FlutterSecureStorage());
+  int calls = 0;
+  @override
+  Future<Json?> saved() async => {
+    'origin': 'https://home.example',
+    'token': 'old',
+    'instance_key': 'original',
+  };
+  @override
+  Future<Json> call(
+    String origin,
+    String path, {
+    String method = 'POST',
+    Json? data,
+    Session? session,
+  }) async {
+    calls++;
+    expect(path, 'instance');
+    expect(session, isNull);
+    return {
+      'api_majors': [1],
+      'instance_key': 'another',
+      'initialized': true,
+    };
+  }
+}
+
+class Editable extends FakeApi {
+  bool changed = false;
+  @override
+  Future<Json> call(
+    String origin,
+    String path, {
+    String method = 'POST',
+    Json? data,
+    Session? session,
+  }) async {
+    if (path == 'me') {
+      expect(method, 'PATCH');
+      expect(data?['nickname'], '新昵称');
+      return {
+        'member': {'nickname': '新昵称', 'is_admin': false},
+        'household': {'name': '小厨房'},
+      };
+    }
+    if (path == 'me/password') {
+      expect(data?['new_password'], 'new-password-123');
+      changed = true;
+      return {};
+    }
+    return super.call(
+      origin,
+      path,
+      method: method,
+      data: data,
+      session: session,
+    );
+  }
+}
+
 void main() {
+  test('reset links are bound to the selected server and fragment', () {
+    const origin = 'https://food.example';
+    final token = 'a' * 43;
+    expect(resetToken('$origin/#reset=$token', origin), token);
+    expect(resetToken('https://another.example/#reset=$token', origin), isNull);
+    expect(resetToken('$origin/?reset=$token', origin), isNull);
+    expect(resetToken('$origin/#invite=$token', origin), isNull);
+  });
+  test('same address replacement is detected before sending bearer', () async {
+    final api = SwitchedApi();
+    await expectLater(
+      api.restore('https://home.example', 'old'),
+      throwsA(isA<AccountError>()),
+    );
+    expect(api.calls, 1);
+  });
+  testWidgets('personal settings update and password forces sign-in', (
+    tester,
+  ) async {
+    final api = Editable();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [accountApiProvider.overrideWithValue(api)],
+        child: const MainApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('餐桌账号'));
+    await tester.pumpAndSettle();
+    Future<void> tap(String label) async {
+      await tester.ensureVisible(find.text(label));
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    await tap('账号与设置');
+    expect(find.text('家庭成员'), findsNothing);
+    await tester.enterText(find.byType(TextField).first, '新昵称');
+    await tap('保存设置');
+    expect(find.text('已保存设置'), findsOneWidget);
+    await tap('修改密码');
+    await tester.enterText(find.byType(TextField).first, 'old-password-123');
+    await tester.enterText(find.byType(TextField).last, 'new-password-123');
+    await tap('修改并重新登录');
+    expect(api.changed, isTrue);
+    expect(find.text('欢迎回来'), findsOneWidget);
+  });
+
   test('invitation must be a fragment on an allowed origin', () {
     final token = 'a' * 43;
     expect(parseInvitation('https://food.example/#invite=$token'), (

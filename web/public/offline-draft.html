@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>本地草稿 · Table for Two</title>
+  <style>
+    body {
+      background: #fdf8f0;
+      color: #38241a;
+      font: 16px/1.6 system-ui;
+      max-width: 900px;
+      margin: 6vh auto;
+      padding: 0 20px;
+    }
+    textarea {
+      width: 100%;
+      height: 60vh;
+      border: 1px solid #dccdbf;
+      border-radius: 16px;
+      padding: 20px;
+      font: 16px/1.85 monospace;
+      box-sizing: border-box;
+    }
+    button {
+      padding: 12px 22px;
+      background: #bf481c;
+      border: none;
+      color: white;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+  </style>
+  <h1>Table for Two · 当前离线</h1>
+  <p id="note">请联网后重试连接。</p>
+  <textarea hidden aria-label="离线正文"></textarea>
+  <button onclick="location.reload()">重新连接</button>
+  <script>
+    const key = sessionStorage.getItem("tft-active-editor"),
+      area = document.querySelector("textarea"),
+      note = document.querySelector("#note");
+    if (key) {
+      const open = indexedDB.open("table-for-two-drafts", 1);
+      open.onupgradeneeded = () => open.transaction.abort();
+      open.onsuccess = () => {
+        const db = open.result,
+          read = db.transaction("drafts").objectStore("drafts").get(key);
+        read.onsuccess = () => {
+          const draft = read.result;
+          if (!draft) return;
+          area.hidden = false;
+          area.value = draft.text;
+          note.textContent =
+            "已恢复当前标签页的草稿。联网后请重新连接并手动保存。";
+          area.oninput = () => {
+            draft.text = area.value;
+            draft.time = Date.now();
+            const tx = db.transaction("drafts", "readwrite");
+            tx.objectStore("drafts").put(draft);
+            note.textContent = "正在暂存…";
+            tx.oncomplete = () =>
+              (note.textContent = "已暂存到本机，尚未同步到家庭服务器。");
+            tx.onabort = () =>
+              (note.textContent = "暂存失败，请复制正文后再离开。");
+          };
+        };
+      };
+    }
+  </script>
+</html>

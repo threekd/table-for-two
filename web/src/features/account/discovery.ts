@@ -36,6 +36,7 @@ export async function discover(timeoutMs = 15000): Promise<Status> {
   try {
     const response = await fetch("/api/v1/instance", {
       signal,
+      credentials: "omit",
       cache: "no-store",
       redirect: "error",
     });

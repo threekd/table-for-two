@@ -1,0 +1,92 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:table_for_two/features/account/account_api.dart';
+import 'package:table_for_two/features/recipes/recipes.dart';
+
+import '../../.local/rc08-for-16/mobile/lib/features/account/account_api.dart'
+    as old;
+import '../../.local/rc08-for-16/mobile/lib/features/recipes/recipes.dart'
+    as legacy;
+
+class OldRestoring extends old.AccountApi {
+  OldRestoring(Dio client, this.credentials)
+    : super(client, const FlutterSecureStorage());
+  final Json credentials;
+  @override
+  Future<Json?> saved() async => credentials;
+}
+
+class Restoring extends AccountApi {
+  Restoring(Dio client) : super(client, const FlutterSecureStorage());
+  late Json credentials;
+  @override
+  Future<Json?> saved() async => credentials;
+}
+
+void main() {
+  for (final oldServer in [true, false]) {
+    test('v0.1 ${oldServer ? "server" : "app"} with v0.2 peer', () async {
+      final python = Platform.isWindows
+          ? '.venv/Scripts/python.exe'
+          : '.venv/bin/python';
+      final server = await Process.start(
+        File('../server/$python').absolute.path,
+        ['tests/meal_fixture.py'],
+        workingDirectory: '../server',
+        environment: {
+          'PYTHONPATH': oldServer
+              ? Directory('../.local/rc08-for-16/server').absolute.path
+              : '.',
+          'PYTHONUTF8': '1',
+        },
+      );
+      server.stderr.transform(utf8.decoder).listen(stderr.write);
+      addTearDown(() async {
+        await server.stdin.close();
+        expect(await server.exitCode, 0);
+      });
+      final config = jsonDecode(
+        await server.stdout
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())
+            .first
+            .timeout(const Duration(seconds: 20)),
+      );
+      final origin = 'http://127.0.0.1:${config["port"]}';
+      final dio = Dio();
+      addTearDown(() => dio.close(force: true));
+      final api = Restoring(dio);
+      final info = await api.call(origin, 'instance', method: 'GET');
+      expect(info['features'], oldServer ? isEmpty : contains('meal_table'));
+      final token = config['a'] as String;
+      if (oldServer) {
+        api.credentials = {
+          'origin': origin,
+          'token': token,
+          'instance_key': info['instance_key'],
+        };
+        final session = await api.restore(origin, token);
+        expect(session.features, isEmpty);
+        final repo = RecipeRepository(api, session);
+        expect((await repo.list()).dishes, hasLength(3));
+        final dish = await repo.detail('1');
+        expect(dish.name, '鸡蛋');
+        expect(dish.favorite, isNull);
+      } else {
+        final client = OldRestoring(dio, {
+          'origin': origin,
+          'token': token,
+          'instance_key': info['instance_key'],
+        });
+        final session = await client.restore(origin, token);
+        final repo = legacy.RecipeRepository(client, session);
+        expect((await repo.list()).dishes, hasLength(3));
+        expect((await repo.detail('1')).name, '鸡蛋');
+      }
+    });
+  }
+}

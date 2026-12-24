@@ -8,6 +8,7 @@
 *.jks
 *.keystore
 *.sqlite*
+*.media/
 *.db
 *.log
 .venv/

@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import type { Preview } from "./types";
 import { Smartphone } from "@lucide/vue";
-defineProps<{ preview?: Preview; status: string }>();
+import { picture, type Settings } from "./settings";
+import type { Options } from "./types";
+defineProps<{
+  fields?: Settings;
+  options?: Options;
+  preview?: Preview;
+  status: string;
+}>();
 </script>
 <template>
   <div class="preview">
@@ -13,6 +20,29 @@ defineProps<{ preview?: Preview; status: string }>();
         <h2>
           <mark>{{ preview.name || "未命名菜谱" }}</mark>
         </h2>
+        <div v-if="fields" class="peek">
+          <img
+            v-if="fields.cutout_id || fields.cover_id"
+            :src="picture((fields.cutout_id || fields.cover_id)!)"
+            :class="{ cutout: fields.cutout_id }"
+            alt="菜品预览"
+          />
+          <div>
+            {{
+              [
+                options?.categories.find((t) => t.id === fields?.category_id)
+                  ?.name,
+                fields.flavor,
+                ...(options?.tags
+                  .filter((t) => fields?.tag_ids.includes(t.id))
+                  .map((t) => t.name) ?? []),
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            }}
+            <p>{{ fields.summary }}</p>
+          </div>
+        </div>
         <div
           v-for="(issue, i) in preview.issues"
           :key="i"

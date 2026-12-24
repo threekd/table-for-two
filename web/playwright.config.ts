@@ -17,9 +17,9 @@ export default defineConfig({
   webServer: [
     {
       command:
-        "uv run --frozen --project ../server python -m uvicorn app.main:app --app-dir ../server --port 8000",
-      port: 8000,
+        "uv run --frozen --project ../server python -m uvicorn app.main:app --app-dir ../server --port 18000",
+      port: 18000,
     },
-    { command: "pnpm dev --strictPort", port: 5173 },
+    { command: "pnpm dev --strictPort --port 15173", port: 15173 },
   ],
 });

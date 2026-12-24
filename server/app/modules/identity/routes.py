@@ -5,8 +5,9 @@ from fastapi import APIRouter, Request, Response
 from sqlalchemy import select, update
 
 from app.db.database import transaction
-from app.db.schema_001 import grants, household, sessions, users
+from app.db.schema_001 import grants, household, media, sessions, users
 
+from ..media.models import info
 from .models import (
     Auth,
     Bootstrap,
@@ -38,16 +39,26 @@ from .security import (
 router = APIRouter()
 
 
+def member(db, user):
+    image = (
+        db.execute(select(media).where(media.c.id == user.avatar_id)).first()
+        if user.avatar_id
+        else None
+    )
+    return Member(
+        id=str(user.id),
+        username=user.username,
+        nickname=user.nickname,
+        is_admin=bool(user.is_admin),
+        rev=user.rev,
+        avatar=info(image) if image else None,
+    )
+
+
 def profile(request, db, user, csrf_token):
     family = db.execute(select(household)).mappings().one()
     return Profile(
-        member=Member(
-            id=str(user.id),
-            username=user.username,
-            nickname=user.nickname,
-            is_admin=bool(user.is_admin),
-            rev=user.rev,
-        ),
+        member=member(db, user),
         household=Household(**family, server_url=request.app.state.settings.server_url),
         csrf_token=csrf_token,
     )
@@ -283,23 +294,30 @@ def invite(request: Request) -> GrantIssue:
         user, _, _ = check_session(request, db)
         if not user.is_admin:
             raise Problem(403, "forbidden", "只有管理员可以邀请成员")
-        token = secret()
-        stamp = now()
-        gid = db.scalar(
-            grants.insert()
-            .values(
-                kind="invite",
-                token_digest=digest(token),
-                issuer_id=user.id,
-                created_at=stamp,
-                updated_at=stamp,
-                expires_at=stamp + DAY,
-            )
-            .returning(grants.c.id)
+        return issue(db, user.id)
+
+
+def issue(db, issuer, target=None):
+    token = secret()
+    stamp = now()
+    kind = "reset" if target else "invite"
+    expires = stamp + (30 * 60 * 1000 if target else DAY)
+    gid = db.scalar(
+        grants.insert()
+        .values(
+            kind=kind,
+            token_digest=digest(token),
+            issuer_id=issuer,
+            target_id=target,
+            created_at=stamp,
+            updated_at=stamp,
+            expires_at=expires,
         )
-        return GrantIssue(
-            grant=Grant(
-                id=str(gid), created_at=iso(stamp), expires_at=iso(stamp + DAY)
-            ),
-            token=token,
-        )
+        .returning(grants.c.id)
+    )
+    return GrantIssue(
+        grant=Grant(
+            id=str(gid), kind=kind, created_at=iso(stamp), expires_at=iso(expires)
+        ),
+        token=token,
+    )

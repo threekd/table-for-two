@@ -1,0 +1,14 @@
+**
+!docs/design/recipe-example.md
+!web/package.json
+!web/pnpm-lock.yaml
+!web/tsconfig.json
+!web/vite.config.ts
+!web/index.html
+!web/src/**
+!web/public/**
+!server/app/**/*.py
+!server/migrations/**/*.py
+!server/pyproject.toml
+!server/uv.lock
+**/__pycache__/

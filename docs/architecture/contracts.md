@@ -1,5 +1,7 @@
 # Table for Two 数据契约
 
+> **版本索引**　已确认 [v0.2 增量数据契约](contracts-v0.2.md)和 [API 增量设计](api-v0.2.md)。下文保留初版模型，v0.2 的餐次、基础食记和愿望按增量文档核对。日记、评价、单品照片和统计后续开放。
+
 **状态：已通过审阅，正在分批实现。** 与 [API 接口设计](api.md)配套。本文用字段表定义 Web、Flutter 和 FastAPI 交换的数据。模型名只用于文档引用，线上字段名遵循表格。服务端内部字段见[数据库设计](database.md)。
 
 ## 1. 阅读约定
@@ -68,7 +70,7 @@
 
 | 模型 | 字段 | 规则 |
 | --- | --- | --- |
-| Taxon | id、name、rev、position? | 标签 position 为空，未分类不生成实体 |
+| Taxon | id、name、rev、position? | 标签 position 为空，未分类不生成实体。管理列表附带 dish_count，按关联菜品计数 |
 | DishSummary | id、rev、name、summary?、flavor?、category?、tags、cover?、cutout?、is_listed、has_steps、main_ingredients、updated_at | category 为 Taxon，tags 为 Taxon 数组。两图为 Media。主要食材为主料名称数组，无法识别时为空 |
 | DishDetail | DishSummary 全部字段、recipe? | 只有菜名时 recipe 为空。菜谱有食材但没有做法时仍返回 Recipe，has_steps 为假 |
 | DishWrite | markdown、summary?、flavor?、category_id?、tag_ids、cover_id?、cutout_id?、is_listed | 创建必填 markdown，其余默认空、空数组或下架。完整替换时全传。菜名取唯一一级标题，只有菜名也提交标题。服务端不接收独立 name 或客户端解析结果 |

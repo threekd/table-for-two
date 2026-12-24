@@ -21,17 +21,41 @@ InvitationLink? parseInvitation(String raw) {
   return (origin: server.origin, token: uri.fragment.substring(7));
 }
 
+String? resetToken(String raw, String origin) {
+  final uri = Uri.tryParse(raw.trim());
+  if (uri == null ||
+      !RegExp(r'^reset=[a-zA-Z0-9_-]{43}$').hasMatch(uri.fragment) ||
+      endpoint(uri.removeFragment().toString())?.origin != origin) {
+    return null;
+  }
+  return uri.fragment.substring(6);
+}
+
 class AccountError implements Exception {
   final String message;
   final int? status;
-  const AccountError(this.message, [this.status]);
+  final String? code;
+  final List<String> paths, relatedIds;
+  const AccountError(
+    this.message, [
+    this.status,
+    this.code,
+    this.paths = const [],
+    this.relatedIds = const [],
+  ]);
 }
 
 class Session {
   final String origin;
   final String token;
   final Json profile;
-  const Session(this.origin, this.token, this.profile);
+  final Set<String> features;
+  const Session(
+    this.origin,
+    this.token,
+    this.profile, [
+    this.features = const {},
+  ]);
   String get household => profile['household']['name'];
   String get nickname => profile['member']['nickname'];
   bool get admin => profile['member']['is_admin'];
@@ -39,6 +63,8 @@ class Session {
 
 class AccountApi {
   final Dio client;
+  // Installed by the signed-in root. A resumed app can still have old routes.
+  Future<bool> Function(Session)? verifyWrite;
   final FlutterSecureStorage storage;
   static const storageKey = 'table-for-two.session.v1';
   AccountApi(this.client, this.storage);
@@ -49,6 +75,34 @@ class AccountApi {
     String method = 'POST',
     Json? data,
     Session? session,
+  }) => _send(origin, path, method, data, session);
+
+  Future<Json> createMeal(Session session, String key, Json data) =>
+      _send(session.origin, 'meals', 'POST', data, session, creationKey: key);
+
+  Future<String> uploadAvatar(Session session, List<int> bytes) =>
+      uploadImage(session, bytes);
+
+  Future<String> uploadImage(Session session, List<int> bytes) async {
+    final result = await _send(
+      session.origin,
+      'media',
+      'POST',
+      FormData.fromMap({
+        'file': MultipartFile.fromBytes(bytes, filename: 'photo'),
+      }),
+      session,
+    );
+    return result['id'] as String;
+  }
+
+  Future<Json> _send(
+    String origin,
+    String path,
+    String method,
+    Object? data,
+    Session? session, {
+    String? creationKey,
   }) async {
     final base = endpoint(origin);
     if (base == null ||
@@ -56,28 +110,54 @@ class AccountApi {
         (session != null && session.origin != origin)) {
       throw const AccountError('请检查服务器地址');
     }
+    final verify = verifyWrite;
+    if (session != null &&
+        method != 'GET' &&
+        verify != null &&
+        !await verify(session)) {
+      throw const AccountError('当前餐桌或可用功能已变化，请重新核对', 409, 'session_changed');
+    }
     try {
       final result = await client.requestUri<Object?>(
-        base.replace(path: '/api/v1/$path'),
+        base.resolve('/api/v1/$path'),
         data: data,
         options: Options(
           method: method,
+          sendTimeout: data is FormData ? const Duration(seconds: 60) : null,
+          receiveTimeout: data is FormData ? const Duration(seconds: 60) : null,
           followRedirects: false,
           headers: {
+            'Idempotency-Key': ?creationKey,
             if (session != null) 'Authorization': 'Bearer ${session.token}',
           },
         ),
       );
       if (result.statusCode == 204) return {};
+      if ((path == 'categories' || path == 'tags') && result.data is List) {
+        return {'items': result.data};
+      }
       if (result.data is! Json) throw const AccountError('服务器响应异常');
       return result.data as Json;
     } on DioException catch (e) {
       final body = e.response?.data;
       final status = e.response?.statusCode;
       if (body is Json && body['message'] is String) {
-        throw AccountError(body['message'], status);
+        throw AccountError(
+          body['message'],
+          status,
+          body['code'] as String?,
+          [
+            for (final issue in (body['issues'] as List? ?? []))
+              if (issue is Json && issue['path'] is String)
+                issue['path'] as String,
+          ],
+          [
+            for (final id in body['conflict']?['related_ids'] ?? [])
+              if (id is String) id,
+          ],
+        );
       }
-      throw AccountError('连接中断，请检查网络。提交后未收到结果时请先尝试登录。', status);
+      throw AccountError('连接中断，请检查网络。已提交的操作请先核对结果。', status);
     }
   }
 
@@ -92,14 +172,71 @@ class AccountApi {
   );
 
   Future<Session> restore(String origin, String token) async {
+    final stored = await saved();
+    final expected = stored?['instance_key'];
+    if (stored?['origin'] != origin || stored?['token'] != token) {
+      throw const AccountError('登录信息已变化，请重新登录', 401);
+    }
+    final instance = await call(origin, 'instance', method: 'GET');
+    if (expected != null) {
+      final state = classify(instance);
+      if (state != ConnectionStatus.ready && state != ConnectionStatus.empty) {
+        throw AccountError(state.message);
+      }
+      if (instance['instance_key'] != expected) {
+        throw const AccountError('服务器对应的餐桌已更换，请重新登录', 401);
+      }
+    }
     final profile = await call(
       origin,
       'me',
       method: 'GET',
       session: Session(origin, token, {}),
     );
-    return Session(origin, token, profile);
+    final restored = Session(
+      origin,
+      token,
+      profile,
+      _features(instance, profile),
+    );
+    if (expected == null) await _storeSession(restored);
+    return restored;
   }
+
+  Future<Set<String>> capabilities(Session active) async {
+    final info = await call(active.origin, 'instance', method: 'GET');
+    final state = classify(info);
+    if (state != ConnectionStatus.ready && state != ConnectionStatus.empty) {
+      throw AccountError(state.message);
+    }
+    return _features(info, active.profile);
+  }
+
+  Set<String> _features(Json instance, Json profile) {
+    if (instance['instance_key'] != profile['household']['instance_key']) {
+      throw const AccountError('服务器对应的餐桌已更换，请重新登录', 401);
+    }
+    final values = instance['features'];
+    const known = {
+      'favorites',
+      'menu_filters',
+      'meal_table',
+      'journal',
+      'wishes',
+    };
+    return values is List
+        ? values.whereType<String>().where(known.contains).toSet()
+        : {};
+  }
+
+  Future<void> _storeSession(Session session) => storage.write(
+    key: storageKey,
+    value: jsonEncode({
+      'origin': session.origin,
+      'token': session.token,
+      'instance_key': session.profile['household']['instance_key'],
+    }),
+  );
 
   Future<Session> authenticate(String origin, String path, Json data) async {
     final result = await call(
@@ -108,8 +245,19 @@ class AccountApi {
       data: {...data, 'client_kind': 'mobile'},
     );
     final session = Session(origin, result['access_token'], result['self']);
-    await remember(origin, token: session.token);
-    return session;
+    await _storeSession(session);
+    try {
+      final instance = await call(origin, 'instance', method: 'GET');
+      return Session(
+        origin,
+        session.token,
+        session.profile,
+        _features(instance, session.profile),
+      );
+    } on AccountError catch (error) {
+      if (error.status == 401) rethrow;
+      return session;
+    }
   }
 }
 

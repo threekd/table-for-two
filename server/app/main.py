@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from logging import getLogger
 from time import perf_counter
 from typing import Literal
@@ -6,15 +7,26 @@ from uuid import uuid4
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 
 from app.core.settings import Settings
 from app.db.database import database
+from app.db.validation import CURRENT, schema
+from app.modules.catalog.exchange import router as exchange
 from app.modules.catalog.routes import router as catalog
+from app.modules.catalog.taxonomy import router as taxonomy
 from app.modules.identity.instance import router
+from app.modules.identity.management import router as management
 from app.modules.identity.routes import router as identity
 from app.modules.identity.security import Limiter, Problem, hasher, secret
+from app.modules.meals.completion import Confirmations
+from app.modules.meals.completion import router as completion
+from app.modules.meals.journal import router as journal
+from app.modules.meals.routes import router as meals
+from app.modules.media.routes import router as pictures
+from app.modules.wishes import router as wishes
 
 logger = getLogger("uvicorn.error")
 
@@ -60,10 +72,21 @@ def error(request: Request, status: int) -> JSONResponse:
     return JSONResponse(body.model_dump(), status_code=status)
 
 
+@asynccontextmanager
+async def lifespan(api):
+    # Local uvicorn can be started separately from app.setup.
+    if api.state.settings.environment != "test":
+        with api.state.engine.connect() as connection:
+            if schema(connection.connection.driver_connection) != CURRENT:
+                raise RuntimeError("Database upgrade required. Run python -m app.setup")
+    yield
+
+
 def create_app(settings: Settings) -> FastAPI:
     dev = settings.environment == "development"
     api = FastAPI(
         title="Table for Two",
+        lifespan=lifespan,
         version="1.0.0",
         redoc_url=None,
         docs_url="/docs" if dev else None,
@@ -73,10 +96,13 @@ def create_app(settings: Settings) -> FastAPI:
     api.state.settings = settings
     api.state.engine = database(settings.db_path)
     api.state.limiter = Limiter()
+    api.state.confirmations = Confirmations()
     api.state.dummy = hasher.hash(secret())
 
     @api.exception_handler(RequestValidationError)
     async def invalid(request: Request, exc: RequestValidationError):
+        if any(tuple(e["loc"]) == ("header", "idempotency-key") for e in exc.errors()):
+            return error(request, 400)
         request.state.error_code = "validation_failed"
         issues = [
             Issue(
@@ -141,6 +167,9 @@ def create_app(settings: Settings) -> FastAPI:
         return response
 
     api.include_router(
+        management, prefix="/api/v1", responses={"default": {"model": Error}}
+    )
+    api.include_router(
         identity, prefix="/api/v1", responses={"default": {"model": Error}}
     )
     api.include_router(
@@ -149,6 +178,15 @@ def create_app(settings: Settings) -> FastAPI:
     api.include_router(
         catalog, prefix="/api/v1", responses={"default": {"model": Error}}
     )
+    api.include_router(
+        exchange, prefix="/api/v1", responses={"default": {"model": Error}}
+    )
+    for extra in (taxonomy, pictures, meals, completion, journal, wishes):
+        api.include_router(
+            extra, prefix="/api/v1", responses={"default": {"model": Error}}
+        )
+    if settings.web_dir:
+        api.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
     return api
 
 

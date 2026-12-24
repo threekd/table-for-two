@@ -10,7 +10,7 @@ env.TFT_ENVIRONMENT = "test";
 env.TFT_DB_PATH = resolve(dir, "test.sqlite3");
 env.TFT_TLS_CERT = resolve(dir, "cert.pem");
 env.TFT_TLS_KEY = resolve(dir, "key.pem");
-env.TFT_SERVER_URL = "https://127.0.0.1:5173";
+env.TFT_SERVER_URL = "https://127.0.0.1:15173";
 const gitSsl = "C:/Program Files/Git/usr/bin/openssl.exe";
 execFileSync(
   existsSync(gitSsl) ? gitSsl : "openssl",

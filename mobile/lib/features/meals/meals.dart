@@ -1,0 +1,371 @@
+import 'package:flutter/foundation.dart';
+import 'package:uuid/uuid.dart';
+
+import '../account/account_api.dart';
+import '../menu/selection.dart';
+
+const mealKinds = {
+  'breakfast': '早餐',
+  'lunch': '午餐',
+  'dinner': '晚餐',
+  'late_night': '夜宵',
+  'other': '其他',
+};
+
+class MealItem {
+  MealItem(Json data)
+    : id = data['id'],
+      dishId = data['dish_id'],
+      name = data['name'],
+      note = data['note'],
+      skipped = data['is_skipped'],
+      listed = data['is_listed'],
+      hasSteps = data['has_steps'],
+      cover = data['cover']?['id'],
+      cutout = data['cutout']?['id'];
+  final String id, dishId, name;
+  final String? note, cover, cutout;
+  final bool skipped, listed, hasSteps;
+}
+
+class Meal {
+  Meal(Json data)
+    : id = data['id'],
+      rev = data['rev'],
+      date = data['meal_date'],
+      kind = data['kind'],
+      custom = data['name'],
+      note = data['note'],
+      active = data['status'] == 'active',
+      created = DateTime.parse(data['created_at']).toLocal(),
+      count = data['item_count'],
+      names = List<String>.from(data['dish_names']),
+      photos = [
+        for (final photo in data['photos'] ?? []) photo['id'] as String,
+      ],
+      items = [for (final item in data['items'] ?? []) MealItem(item)];
+  final String id, date, kind;
+  final int rev, count;
+  final DateTime created;
+  final String? custom, note;
+  final List<String> names;
+  final List<String> photos;
+  final bool active;
+  final List<MealItem> items;
+  String get name => custom ?? mealKinds[kind]!;
+  String get label => '$date · $name';
+  String get hint =>
+      '${created.hour.toString().padLeft(2, '0')}:${created.minute.toString().padLeft(2, '0')} · ${names.isEmpty ? "空餐" : names.join("、")} · #$id';
+  MealItem? byDish(String id) => items.where((i) => i.dishId == id).firstOrNull;
+}
+
+typedef MealList = ({String today, List<Meal> meals});
+
+class MealApi {
+  const MealApi(this.api, this.session);
+  final AccountApi api;
+  final Session session;
+  Future<Json> request(String path, {String method = 'GET', Json? data}) => api
+      .call(session.origin, path, session: session, method: method, data: data);
+
+  Future<MealList> list({
+    bool earlier = false,
+    bool active = false,
+    String day = 'today',
+  }) async {
+    final result = <String, Meal>{};
+    String? cursor;
+    String? today;
+    do {
+      final query = {
+        if (earlier) 'before_date': day else 'date': day,
+        if (earlier || active) 'status': 'active',
+        'cursor': ?cursor,
+      };
+      final page = await request(
+        Uri(path: 'meals', queryParameters: query).toString(),
+      );
+      today ??= page['household_today'] as String;
+      if (day == 'today') day = today;
+      for (final row in page['items']) {
+        final meal = Meal(row);
+        result[meal.id] = meal;
+      }
+      final next = page['next_cursor'] as String?;
+      if (cursor != null && cursor == next) throw const AccountError('请重新加载餐次');
+      cursor = next;
+    } while (cursor != null);
+    return (today: today, meals: result.values.toList());
+  }
+
+  Future<Meal> get(String id) async => Meal(await request('meals/$id'));
+  Future<Meal> complete(
+    Meal meal,
+    List<Json> actual,
+    List<String> photos,
+  ) async => Meal(
+    await request(
+      'meals/${meal.id}/complete',
+      method: 'POST',
+      data: {'rev': meal.rev, 'actual_items': actual, 'photo_ids': photos},
+    ),
+  );
+  Future<Meal> create(Creation intent) async =>
+      Meal(await api.createMeal(session, intent.key, intent.body));
+  Future<Meal> patch(Meal meal, Json change) async => Meal(
+    await request(
+      'meals/${meal.id}',
+      method: 'PATCH',
+      data: {...change, 'rev': meal.rev},
+    ),
+  );
+  Future<void> abandon(Meal meal) async {
+    await request(
+      'meals/${meal.id}/abandon',
+      method: 'POST',
+      data: {'rev': meal.rev},
+    );
+  }
+}
+
+class Creation {
+  Creation(this.body, this.submitted);
+  final String key = const Uuid().v4();
+  final Json body;
+  final Map<String, String> submitted;
+}
+
+/// Per-session state. The current view, cooking selection and draft destination
+/// are independent even when they happen to refer to the same meal.
+class MealTable extends ChangeNotifier {
+  MealTable(this.api, this.expired, {this.verify});
+  final Future<bool> Function()? verify;
+  final MealApi api;
+  final Future<void> Function() expired;
+  final draft = MenuDraft();
+  Meal? current, target;
+  String? cookingId;
+  Meal? cooking;
+  String? cookingNotice;
+  Iterable<Meal> get activeMeals =>
+      [...todayMeals, ...earlier].where((m) => m.active);
+  String? _endedId, finishedId;
+  void dismissNotice() {
+    cookingNotice = null;
+    notifyListeners();
+  }
+
+  void endCooking(String id) {
+    if (cookingId != id) return;
+    _endedId = id;
+    cookingId = null;
+    cooking = null;
+  }
+
+  Creation? pending;
+  List<Meal> todayMeals = [], earlier = [];
+  String? today, error;
+  DateTime? lastRead;
+  bool loading = false, saving = false, _disposed = false;
+  int _epoch = 0;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _epoch++;
+    draft.dispose();
+    super.dispose();
+  }
+
+  void setTarget(Meal? meal) {
+    target = meal;
+    notifyListeners();
+  }
+
+  void _replace(Meal meal) {
+    if (current?.id == meal.id) current = meal;
+    if (target?.id == meal.id) target = meal.active ? meal : null;
+    if (meal.active && meal.id == cookingId) cooking = meal;
+    if (!meal.active) endCooking(meal.id);
+    for (final list in [todayMeals, earlier]) {
+      list.removeWhere((m) => m.id == meal.id);
+    }
+    if (meal.date == today || meal.active) {
+      final list = meal.date == today ? todayMeals : earlier;
+      list.add(meal);
+      list.sort((a, b) {
+        final day = b.date.compareTo(a.date);
+        if (day != 0) return day;
+        final time = b.created.compareTo(a.created);
+        return time != 0 ? time : int.parse(b.id).compareTo(int.parse(a.id));
+      });
+    }
+  }
+
+  void forget(String id) {
+    if (target?.id == id) target = null;
+    if (current?.id == id) current = null;
+    endCooking(id);
+    todayMeals.removeWhere((m) => m.id == id);
+    earlier.removeWhere((m) => m.id == id);
+  }
+
+  Future<void> manualRefresh({String? select}) async {
+    if (_disposed || saving) return;
+    if (verify != null && !await verify!()) return;
+    await refresh(select: select);
+  }
+
+  Future<void> refresh({String? select}) async {
+    if (_disposed || saving || (loading && select == null)) return;
+    final epoch = ++_epoch;
+    loading = true;
+    notifyListeners();
+    try {
+      final page = await api.list();
+      if (epoch != _epoch) return;
+      final old = await api.list(earlier: true, day: page.today);
+      if (epoch != _epoch) return;
+      final id =
+          select ??
+          current?.id ??
+          page.meals.where((m) => m.active).firstOrNull?.id ??
+          page.meals.firstOrNull?.id;
+      Meal? detail;
+      String? notice;
+      if (id != null) {
+        try {
+          detail = await api.get(id);
+        } on AccountError catch (e) {
+          if (e.status != 410) rethrow;
+          notice = '原餐次已放弃，请重新选择';
+        }
+      }
+      if (epoch != _epoch) return;
+      // A completed table selection must not replace the active recipe context.
+      final candidates = [
+        ...page.meals,
+        ...old.meals,
+      ].where((m) => m.active && (m.id != id || detail?.active == true));
+      final preferred = select != null && detail?.active == true
+          ? select
+          : cookingId;
+      final next =
+          candidates.where((m) => m.id == preferred).firstOrNull ??
+          candidates.firstOrNull;
+      Meal? kitchen;
+      if (next != null) {
+        try {
+          kitchen = next.id == id ? detail : await api.get(next.id);
+          if (kitchen?.active == false) kitchen = null;
+        } on AccountError catch (e) {
+          if (e.status != 410) rethrow;
+        }
+      }
+      if (epoch != _epoch) return;
+      final prior = cookingId ?? _endedId;
+      if (prior != null &&
+          cookingId != null &&
+          prior != id &&
+          prior != kitchen?.id &&
+          !page.meals.any((m) => m.id == prior) &&
+          select == null) {
+        // Yesterday's completed meals disappear from both lists.
+        try {
+          if (!(await api.get(prior)).active && epoch == _epoch) {
+            finishedId = prior;
+          }
+        } on AccountError catch (e) {
+          if (e.status != 410) rethrow;
+        }
+        if (epoch != _epoch) return;
+      }
+      today = page.today;
+      todayMeals = page.meals;
+      earlier = old.meals;
+      current = detail;
+      if (detail != null && !detail.active) finishedId = detail.id;
+      if (id != null && detail == null) forget(id);
+      if (detail != null) _replace(detail);
+      final active = [...todayMeals, ...earlier].where((m) => m.active);
+      lastRead = DateTime.now();
+      cooking = kitchen;
+      cookingId = kitchen?.id;
+      if (select != null) {
+        cookingNotice = null;
+      } else if (prior != null &&
+          prior != cookingId &&
+          !active.any((m) => m.id == prior)) {
+        cookingNotice = kitchen == null
+            ? '原餐次已结束，现显示全部菜谱'
+            : '原餐次已结束，已切换到${kitchen.name}';
+      }
+      _endedId = null;
+      if (target != null && !active.any((m) => m.id == target!.id)) {
+        target = null;
+        if (draft.length > 0) notice = '原目标已结束，请为已选清单重新选餐';
+      }
+      error = notice;
+    } catch (e) {
+      if (epoch != _epoch) return;
+      if (e is AccountError && e.status == 401) {
+        await expired();
+        return;
+      }
+      error = '未能刷新餐桌，请重试';
+    } finally {
+      if (epoch == _epoch) {
+        loading = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  /// Invalidate older reads before writing. Never retry a stale version implicitly.
+  Future<Meal?> write(
+    Future<Meal?> Function() send, {
+    bool show = false,
+    String? remove,
+    Map<String, String>? submitted,
+  }) async {
+    if (saving || _disposed) throw const AccountError('请稍候');
+    _epoch++;
+    loading = false;
+    saving = true;
+    notifyListeners();
+    try {
+      final result = await send();
+      if (_disposed) return null;
+      if (remove != null) forget(remove);
+      if (result != null) {
+        _replace(result);
+        if (show) {
+          current = result;
+          if (result.active) {
+            cookingId = result.id;
+            cooking = result;
+            cookingNotice = null;
+            _endedId = null;
+          }
+        }
+        if (submitted != null) {
+          draft.removeSubmitted(submitted);
+          target = null;
+        }
+      }
+      error = null;
+      return result;
+    } on AccountError catch (e) {
+      if (!_disposed) {
+        if (e.status == 401) await expired();
+        if (!_disposed && e.status == 410 && remove != null) forget(remove);
+      }
+      rethrow;
+    } finally {
+      if (!_disposed) {
+        saving = false;
+        notifyListeners();
+      }
+    }
+  }
+}

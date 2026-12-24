@@ -2,6 +2,9 @@
 import { computed, onMounted, ref } from "vue";
 import Bowls from "./BrandBowls.vue";
 import AccountPanel from "./features/account/AccountPanel.vue";
+const resetToken = ref(
+  new URLSearchParams(location.hash.slice(1)).get("reset") ?? "",
+);
 const token = ref(
   new URLSearchParams(location.hash.slice(1)).get("invite") ?? "",
 );
@@ -30,7 +33,11 @@ onMounted(check);
         v-if="connected"
         :empty="status === 'empty'"
         :token="token"
-        @consumed="token = ''"
+        :reset-token="resetToken"
+        @consumed="
+          token = '';
+          resetToken = '';
+        "
       />
       <div v-else aria-live="polite">
         <h1>{{ states[status][0] }}</h1>

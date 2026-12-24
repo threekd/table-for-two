@@ -12,7 +12,11 @@ export default defineConfig({
       cert && key
         ? { cert: readFileSync(cert), key: readFileSync(key) }
         : undefined,
-    proxy: { "/api/": "http://127.0.0.1:8000" },
+    proxy: {
+      "/api/": process.env.TFT_TEST_PIN
+        ? "http://127.0.0.1:18000"
+        : "http://127.0.0.1:8000",
+    },
   },
   test: { include: ["tests/**/*.test.ts"] },
 });

@@ -1,15 +1,19 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert
 
 from app.db.database import transaction
-from app.db.schema_002 import dishes, recipes
+from app.db.schema_001 import media
+from app.db.schema_002 import categories, dish_tags, dishes, recipes, tags
+from app.db.schema_004 import dish_favorites
+from app.modules.catalog.taxonomy import Id, Revision, Taxon, taxon
 from app.modules.identity.models import Input
 from app.modules.identity.routes import check_session
 from app.modules.identity.security import Problem, digest, iso, key, now
+from app.modules.media.routes import Media, bind_images, detach, info
 from app.modules.recipes.parser import VERSION, Content, Issue, Preview, parse
 
 router = APIRouter()
@@ -22,10 +26,10 @@ class Draft(Input):
 class DishWrite(Draft):
     summary: str | None = Field(None, max_length=2000)
     flavor: str | None = Field(None, max_length=100)
-    category_id: str | None = None
-    tag_ids: list[str] = Field(default_factory=list)
-    cover_id: str | None = None
-    cutout_id: str | None = None
+    category_id: Id | None = None
+    tag_ids: list[Id] = Field(default_factory=list)
+    cover_id: Id | None = None
+    cutout_id: Id | None = None
     is_listed: bool = False
 
 
@@ -33,10 +37,10 @@ class Replacement(DishWrite):
     rev: int = Field(ge=1)
     summary: str | None = Field(max_length=2000)
     flavor: str | None = Field(max_length=100)
-    category_id: str | None
-    tag_ids: list[str]
-    cover_id: str | None
-    cutout_id: str | None
+    category_id: Id | None
+    tag_ids: list[Id]
+    cover_id: Id | None
+    cutout_id: Id | None
     is_listed: bool
 
 
@@ -49,15 +53,16 @@ class Recipe(BaseModel):
 
 
 class Summary(BaseModel):
+    is_favorite: bool
     id: str
     rev: int
     name: str
     summary: str | None
     flavor: str | None
-    category: None = None
-    tags: list[dict] = Field(default_factory=list)
-    cover: None = None
-    cutout: None = None
+    category: Taxon | None = None
+    tags: list[Taxon] = Field(default_factory=list)
+    cover: Media | None = None
+    cutout: Media | None = None
     is_listed: bool
     has_steps: bool
     main_ingredients: list[str]
@@ -102,10 +107,59 @@ def derived(result, rev):
     }
 
 
-def summary(row, parsed):
+def read_tags(db, ids):
+    grouped = {i: [] for i in ids}
+    if grouped:
+        rows = db.execute(
+            select(tags, dish_tags.c.dish_id)
+            .join(dish_tags)
+            .where(dish_tags.c.dish_id.in_(ids))
+            .order_by(tags.c.name_key)
+        )
+        for t in rows:
+            grouped[t.dish_id].append(
+                {"id": str(t.id), "name": t.name, "rev": t.rev, "position": None}
+            )
+    return grouped
+
+
+def related(db, rows):
+    categories_by_id = {
+        t.id: taxon(t)
+        for t in db.execute(
+            select(categories).where(
+                categories.c.id.in_({r.category_id for r in rows} - {None})
+            )
+        )
+    }
+    photos = {
+        t.id: info(t)
+        for t in db.execute(
+            select(media).where(
+                media.c.id.in_(
+                    {i for r in rows for i in (r.cover_id, r.cutout_id)} - {None}
+                )
+            )
+        )
+    }
+    assigned = read_tags(db, [r.id for r in rows])
+    return {
+        r.id: {
+            "tags": assigned[r.id],
+            "category": categories_by_id.get(r.category_id),
+            "cover": photos.get(r.cover_id),
+            "cutout": photos.get(r.cutout_id),
+        }
+        for r in rows
+    }
+
+
+def summary(row, parsed, assigned):
     groups = parsed.content.ingredient_groups if parsed else []
     return Summary(
         id=str(row.id),
+        **assigned,
+        is_favorite=row.is_favorite,
         rev=row.rev,
         name=row.name,
         summary=row.summary,
@@ -133,8 +187,22 @@ def decode(record):
     return parse(record.markdown)
 
 
-def detail(db, dish_id):
-    row = db.execute(select(dishes).where(dishes.c.id == dish_id)).mappings().first()
+def with_favorite(user_id):
+    saved = dish_favorites.c
+    favorite = (
+        select(saved.dish_id)
+        .where(saved.user_id == user_id, saved.dish_id == dishes.c.id)
+        .exists()
+    )
+    return select(dishes, favorite.label("is_favorite"))
+
+
+def detail(db, dish_id, user_id):
+    row = (
+        db.execute(with_favorite(user_id).where(dishes.c.id == dish_id))
+        .mappings()
+        .first()
+    )
     if row is None:
         raise Problem(404, "not_found", "找不到这道菜")
     record = (
@@ -152,14 +220,44 @@ def detail(db, dish_id):
             content=parsed.content if parsed.can_save else None,
             issues=parsed.issues,
         )
-    return Detail(**summary(row, parsed).model_dump(), recipe=recipe)
+    return Detail(
+        **summary(row, parsed, related(db, [row])[row.id]).model_dump(),
+        recipe=recipe,
+    )
 
 
 @router.get("/dishes/{dish_id}")
 def get_dish(request: Request, dish_id: int) -> Detail:
     with transaction(request.app.state.engine) as db:
-        check_session(request, db)
-        return detail(db, dish_id)
+        user, _, _ = check_session(request, db)
+        return detail(db, dish_id, user.id)
+
+
+class FavoriteWrite(Input):
+    is_favorite: bool
+
+
+class FavoriteState(BaseModel):
+    dish_id: str
+    is_favorite: bool
+
+
+@router.put("/dishes/{dish_id}/favorite")
+def favorite(request: Request, dish_id: Id, data: FavoriteWrite) -> FavoriteState:
+    with transaction(request.app.state.engine, write=True) as db:
+        user, _, _ = check_session(request, db)
+        if not db.scalar(select(dishes.c.id).where(dishes.c.id == int(dish_id))):
+            raise Problem(404, "not_found", "找不到这道菜")
+        identity = {"user_id": user.id, "dish_id": int(dish_id)}
+        if data.is_favorite:
+            db.execute(
+                insert(dish_favorites)
+                .values(**identity, created_at=now())
+                .on_conflict_do_nothing()
+            )
+        else:
+            db.execute(delete(dish_favorites).filter_by(**identity))
+        return FavoriteState(dish_id=dish_id, is_favorite=data.is_favorite)
 
 
 @router.get("/dishes")
@@ -168,12 +266,42 @@ def library(
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
     cursor: str | None = None,
     q: str = "",
+    category_id: Id | Literal["unassigned"] | None = None,
+    tag_id: Id | None = None,
+    tag_ids: Annotated[list[Id] | None, Query()] = None,
+    favorites_only: bool = False,
     is_listed: bool | None = None,
     has_steps: bool | None = None,
 ) -> Page:
     with transaction(request.app.state.engine) as db:
-        check_session(request, db)
-        query = select(dishes).outerjoin(recipes, recipes.c.dish_id == dishes.c.id)
+        user, _, _ = check_session(request, db)
+        if (
+            (tag_id and tag_ids)
+            or len(request.query_params.getlist("tag_id")) > 1
+            or (tag_ids and len(set(tag_ids)) != len(tag_ids))
+        ):
+            raise Problem(422, "validation_failed", "请使用一组不重复的标签")
+        selected = sorted(int(i) for i in (tag_ids or ([tag_id] if tag_id else [])))
+        query = with_favorite(user.id).outerjoin(
+            recipes, recipes.c.dish_id == dishes.c.id
+        )
+        if favorites_only:
+            query = query.where(query.selected_columns.is_favorite)
+        if category_id:
+            query = query.where(
+                dishes.c.category_id.is_(None)
+                if category_id == "unassigned"
+                else dishes.c.category_id == int(category_id)
+            )
+        if selected:
+            query = query.where(
+                dishes.c.id.in_(
+                    select(dish_tags.c.dish_id)
+                    .where(dish_tags.c.tag_id.in_(selected))
+                    .group_by(dish_tags.c.dish_id)
+                    .having(func.count() == len(selected))
+                )
+            )
         if is_listed is not None:
             query = query.where(dishes.c.is_listed == is_listed)
         if has_steps is not None:
@@ -187,7 +315,20 @@ def library(
                 dishes.c.name_key.contains(key(q), autoescape=True)
                 | recipes.c.ingredient_text.contains(key(q), autoescape=True)
             )
-        scope = digest(repr((key(q), is_listed, has_steps)))[:16]
+        scope = digest(
+            repr(
+                (
+                    "dishes",
+                    user.id,
+                    key(q),
+                    is_listed,
+                    has_steps,
+                    category_id,
+                    selected,
+                    favorites_only,
+                )
+            )
+        )[:16]
         if cursor is not None:
             prefix, _, marker = cursor.partition(".")
             if prefix != scope or not marker:
@@ -206,8 +347,9 @@ def library(
                 select(recipes).where(recipes.c.dish_id.in_([r.id for r in rows]))
             ).mappings()
         }
+        assigned = related(db, rows)
         return Page(
-            items=[summary(r, data.get(r.id)) for r in rows],
+            items=[summary(r, data.get(r.id), assigned[r.id]) for r in rows],
             next_cursor=scope + "." + rows[-1].name_key if more else None,
         )
 
@@ -222,17 +364,19 @@ def save(request, data, dish_id=None):
         )
         problem.issues = [i.model_dump() for i in parsed.issues]
         raise problem
-    if (
-        any(x is not None for x in [data.category_id, data.cover_id, data.cutout_id])
-        or data.tag_ids
-    ):
-        raise Problem(422, "validation_failed", "本版本暂未开放分类、标签和图片设置")
+    category = int(data.category_id) if data.category_id else None
+    assigned = {int(i) for i in data.tag_ids}
+    cover = int(data.cover_id) if data.cover_id else None
+    cutout = int(data.cutout_id) if data.cutout_id else None
     name_key = key(parsed.name)
     with transaction(request.app.state.engine, write=True) as db:
         user, _, _ = check_session(request, db)
         stamp = now()
         values = {
             "name": parsed.name,
+            "category_id": category,
+            "cover_id": cover,
+            "cutout_id": cutout,
             "name_key": name_key,
             "summary": (data.summary or "").strip() or None,
             "flavor": (data.flavor or "").strip() or None,
@@ -255,6 +399,38 @@ def save(request, data, dish_id=None):
                     "related_ids": [],
                 }
                 raise problem
+        if (
+            len(assigned) != len(data.tag_ids)
+            or assigned
+            != set(db.scalars(select(tags.c.id).where(tags.c.id.in_(assigned))))
+            or (
+                category
+                and not db.scalar(
+                    select(categories.c.id).where(categories.c.id == category)
+                )
+            )
+        ):
+            raise Problem(422, "validation_failed", "请重新选择有效分类和不重复的标签")
+        previous = (
+            set(
+                db.execute(
+                    select(dishes.c.cover_id, dishes.c.cutout_id).where(
+                        dishes.c.id == dish_id
+                    )
+                ).one()
+            )
+            if dish_id
+            else set()
+        )
+        bind_images(
+            db,
+            request.app.state.settings,
+            user.id,
+            [cover, cutout],
+            stamp,
+            previous=previous,
+            cutout=cutout,
+        )
         duplicate = db.scalar(select(dishes.c.id).where(dishes.c.name_key == name_key))
         if duplicate and duplicate != dish_id:
             raise Problem(409, "name_taken", "菜名已存在，请更换名称或打开已有菜谱")
@@ -270,33 +446,20 @@ def save(request, data, dish_id=None):
                 .where(dishes.c.id == dish_id, dishes.c.rev == data.rev)
                 .values(**values, rev=data.rev + 1)
             )
-        previous = (
-            db.execute(select(recipes).where(recipes.c.dish_id == dish_id))
-            .mappings()
-            .first()
+        detach(db, previous - {cover, cutout}, stamp)
+        db.execute(
+            dish_tags.delete().where(
+                dish_tags.c.dish_id == dish_id, dish_tags.c.tag_id.not_in(assigned)
+            )
         )
-        if "\n" not in data.markdown.strip() and not any(
-            parsed.content.model_dump().values()
-        ):
-            db.execute(delete(recipes).where(recipes.c.dish_id == dish_id))
-        else:
-            rev = (
-                previous.body_rev + int(previous.markdown != data.markdown)
-                if previous
-                else 1
-            )
-            fields = dict(
-                markdown=data.markdown,
-                body_rev=rev,
-                updated_at=stamp,
-                **derived(parsed, rev),
-            )
+        for tag_id in assigned:
             db.execute(
-                insert(recipes)
-                .values(dish_id=dish_id, created_at=stamp, **fields)
-                .on_conflict_do_update(index_elements=["dish_id"], set_=fields)
+                insert(dish_tags)
+                .values(dish_id=dish_id, tag_id=tag_id, created_at=stamp)
+                .on_conflict_do_nothing()
             )
-        return detail(db, dish_id)
+        write_body(db, dish_id, data.markdown, parsed, stamp)
+        return detail(db, dish_id, user.id)
 
 
 @router.post("/dishes", status_code=201)
@@ -307,3 +470,58 @@ def create(request: Request, data: DishWrite) -> Detail:
 @router.put("/dishes/{dish_id}")
 def replace(request: Request, dish_id: int, data: Replacement) -> Detail:
     return save(request, data, dish_id)
+
+
+def write_body(db, dish_id, markdown, parsed, stamp):
+    previous = (
+        db.execute(select(recipes).where(recipes.c.dish_id == dish_id))
+        .mappings()
+        .first()
+    )
+    if "\n" not in markdown.strip() and not any(parsed.content.model_dump().values()):
+        db.execute(delete(recipes).where(recipes.c.dish_id == dish_id))
+    else:
+        rev = previous.body_rev + int(previous.markdown != markdown) if previous else 1
+        fields = dict(
+            markdown=markdown,
+            body_rev=rev,
+            updated_at=stamp,
+            **derived(parsed, rev),
+        )
+        db.execute(
+            insert(recipes)
+            .values(dish_id=dish_id, created_at=stamp, **fields)
+            .on_conflict_do_update(index_elements=["dish_id"], set_=fields)
+        )
+
+
+class Listing(Revision):
+    is_listed: bool
+
+
+@router.patch("/dishes/{dish_id}/listing")
+def listing(request: Request, dish_id: int, data: Listing) -> Summary:
+    with transaction(request.app.state.engine, write=True) as db:
+        user, _, _ = check_session(request, db)
+        row = detail(db, dish_id, user.id)
+        if row.rev != data.rev:
+            exc = Problem(409, "revision_conflict", "菜品已被修改，请刷新后重试")
+            exc.conflict = {
+                "resource": "dish",
+                "id": str(dish_id),
+                "current_rev": row.rev,
+                "related_ids": [],
+            }
+            raise exc
+        if row.is_listed != data.is_listed:
+            db.execute(
+                dishes.update()
+                .where(dishes.c.id == dish_id)
+                .values(
+                    is_listed=data.is_listed,
+                    rev=row.rev + 1,
+                    updated_at=now(),
+                    updated_by=user.id,
+                )
+            )
+        return detail(db, dish_id, user.id)

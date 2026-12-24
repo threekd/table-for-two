@@ -2,8 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>从相册选择头像或整餐合照。</string>
 	<key>NSCameraUsageDescription</key>
-	<string>扫描邀请二维码以加入家庭餐桌。</string>
+	<string>扫描家庭邀请二维码或拍摄开饭合照。</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

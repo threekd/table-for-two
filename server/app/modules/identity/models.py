@@ -9,6 +9,8 @@ from pydantic import (
     field_validator,
 )
 
+from ..media.models import Media
+
 Name = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)
 ]
@@ -71,7 +73,7 @@ class Member(BaseModel):
     username: str
     nickname: str
     is_admin: bool
-    avatar: None = None
+    avatar: Media | None = None
     rev: int
 
 
@@ -97,8 +99,8 @@ class Auth(BaseModel):
 
 class Grant(BaseModel):
     id: str
-    kind: Literal["invite"] = "invite"
-    status: Literal["active"] = "active"
+    kind: Literal["invite", "reset"] = "invite"
+    status: Literal["active", "used", "expired", "revoked"] = "active"
     created_at: str
     expires_at: str
 

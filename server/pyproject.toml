@@ -11,6 +11,9 @@ dependencies = [
     "argon2-cffi>=25.1.0",
     "tzdata>=2026.6",
     "markdown-it-py>=4.4.0",
+    "pyyaml>=6.0.5",
+    "python-multipart>=0.0.37",
+    "pillow>=13.0.0",
 ]
 
 [dependency-groups]

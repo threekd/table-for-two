@@ -1,0 +1,152 @@
+from io import BytesIO
+
+from PIL import Image
+from test_catalog import defaults
+
+
+def test_organize(kitchen):
+    web, _h, c = kitchen
+    assert web.post("categories", json={"name": "A"}).status_code == 403
+    for path in ("categories", "tags"):
+        for name in ("A", "B"):
+            assert c.post(path, json={"name": name}).status_code == 201
+        assert c.post(path, json={"name": " ａ "}).status_code == 409
+        assert c.patch(path + "/2", json={"rev": 1, "name": "C"}).json()["rev"] == 2
+    order = {"items": [{"id": "2", "rev": 2}, {"id": "1", "rev": 1}]}
+    assert [i["id"] for i in c.put("categories/order", json=order).json()] == ["2", "1"]
+    assert c.put("categories/order", json=order).status_code == 409
+    data = {
+        "markdown": "# 青菜\n## 食材\n- 油 10g",
+        "category_id": "1",
+        "tag_ids": ["1", "2"],
+    }
+    assert c.post("dishes", json=data).status_code == 201
+    assert c.post("dishes", json={"markdown": "# 汤"}).status_code == 201
+    assert c.get("dishes?category_id=unassigned").json()["items"][0]["name"] == "汤"
+    assert (
+        len(
+            c.get(
+                "dishes?q=油&category_id=1&tag_id=2&is_listed=false&has_steps=false"
+            ).json()["items"]
+        )
+        == 1
+    )
+    assert (
+        c.patch("dishes/1/listing", json={"rev": 1, "is_listed": True}).json()["rev"]
+        == 2
+    )
+    assert (
+        c.patch("dishes/1/listing", json={"rev": 1, "is_listed": False}).status_code
+        == 409
+    )
+    assert (
+        c.post(
+            "tags/1/merge", json={"rev": 1, "target_id": "2", "target_rev": 1}
+        ).status_code
+        == 409
+    )
+    assert c.get("dishes/1").json()["rev"] == 2
+    assert (
+        c.post(
+            "tags/1/merge", json={"rev": 1, "target_id": "2", "target_rev": 2}
+        ).json()["affected_count"]
+        == 1
+    )
+    assert c.post("categories/1/remove", json={"rev": 2}).json()["affected_count"] == 1
+    item = c.get("dishes/1").json()
+    assert (
+        item["category"] is None
+        and len(item["tags"]) == 1
+        and item["rev"] == 4
+        and item["is_listed"]
+    )
+    assert c.post("tags/2/remove", json={"rev": 3}).json()["affected_count"] == 1
+    assert not c.get("dishes/1").json()["tags"]
+    assert c.put("dishes/1", json={**defaults, **data, "rev": 5}).status_code == 422
+    assert c.get("dishes/1").json()["recipe"]["body_rev"] == 1
+
+
+def test_media(kitchen, tmp_path):
+    w, h, c = kitchen
+
+    def upload(data, query=""):
+        return w.post(
+            "media" + query,
+            headers=h,
+            files={"file": ("upload.jpg", data, "image/jpeg")},
+        )
+
+    assert upload(b"not an image").status_code == 415
+
+    def picture(mode, fmt):
+        out = BytesIO()
+        Image.new(mode, (640, 320)).save(out, fmt)
+        return out.getvalue()
+
+    jpeg = picture("RGB", "JPEG")
+    assert upload(jpeg, "?transparent=true").status_code == 422
+    cover = upload(jpeg).json()
+    cutout = upload(picture("RGBA", "PNG"), "?transparent=true").json()
+    assert cutout["mime_type"] == "image/png"
+    url = "media/" + cover["id"] + "/content"
+    assert w.get(url + "?variant=original").content == jpeg
+    assert c.get(url).status_code == 404
+    data = {
+        **defaults,
+        "markdown": "# 豆腐\n## 做法\n1. 煎",
+        "cover_id": cover["id"],
+        "cutout_id": cutout["id"],
+    }
+    assert c.post("dishes", json=data).status_code == 404
+    assert (
+        w.post("dishes", headers=h, json={**data, "cutout_id": cover["id"]}).status_code
+        == 422
+    )
+    r = w.post("dishes", headers=h, json=data)
+    assert r.status_code == 201 and r.json()["cover"] == cover
+    assert c.get("dishes").json()["items"][0]["cutout"] == cutout
+    for t in (tmp_path / "kitchen.media").glob("*.webp"):
+        t.unlink()
+    thumb = c.get(url)
+    assert thumb.headers["content-type"] == "image/webp"
+    assert Image.open(BytesIO(thumb.content)).size == (480, 240)
+    updated = c.put("dishes/1", json={**data, "rev": 1, "cover_id": None})
+    assert updated.json()["recipe"]["body_rev"] == 1
+    assert c.get(url).status_code == 404
+    c.headers.clear()
+    assert c.get(url + "?variant=original").status_code == 401
+
+
+def test_cleanup(kitchen, tmp_path, monkeypatch):
+    import time
+
+    from app.core.settings import Settings
+    from app.db.database import database
+    from app.modules.media import cleanup
+
+    _, _, phone = kitchen
+    out = BytesIO()
+    Image.new("RGB", (100, 100)).save(out, "WEBP")
+    for _ in range(2):
+        assert (
+            phone.post("media", files={"file": ("a.webp", out.getvalue())}).status_code
+            == 201
+        )
+    assert (
+        phone.post("dishes", json={"markdown": "# 汤", "cover_id": "1"}).status_code
+        == 201
+    )
+    cfg = Settings(environment="test", db_path=tmp_path / "kitchen.db")
+    engine = database(cfg.db_path)
+    try:
+        assert cleanup.cleanup(engine, cfg, True)["records"] == 0
+        monkeypatch.setattr(
+            cleanup, "now", lambda: int(time.time() * 1000) + 2 * cleanup.DAY
+        )
+        assert cleanup.cleanup(engine, cfg)["records"] == 1
+        assert phone.get("media/2/content").status_code == 200
+        assert cleanup.cleanup(engine, cfg, True)["files"] == 2
+        assert phone.get("media/2/content").status_code == 404
+        assert phone.get("media/1/content").status_code == 200
+    finally:
+        engine.dispose()
