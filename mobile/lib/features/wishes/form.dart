@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../design/recipe_style.dart';
 import '../account/account_api.dart';
 import '../journal/records.dart';
 import '../meals/photos.dart';
@@ -191,7 +192,10 @@ class _WishFormState extends State<WishForm> {
       }
     },
     child: Scaffold(
-      appBar: AppBar(title: Text(base == null ? '许个愿' : '编辑愿望')),
+      appBar: AppBar(
+        centerTitle: true,
+        title: PaperTitle(base == null ? '许个愿' : '编辑愿望'),
+      ),
       body: SafeArea(
         child: Column(
           children: [
@@ -231,15 +235,23 @@ class _WishFormState extends State<WishForm> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          const PaperRule(),
+                          const SizedBox(height: 18),
                           TextField(
                             controller: title,
                             onChanged: edit,
                             maxLength: 100,
                             decoration: const InputDecoration(
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.all(
+                                  Radius.circular(16),
+                                ),
+                              ),
                               labelText: '想吃什么？',
                               hintText: '菜名（必填）',
                             ),
                           ),
+                          const SizedBox(height: 12),
                           TextField(
                             controller: note,
                             onChanged: edit,
@@ -247,14 +259,25 @@ class _WishFormState extends State<WishForm> {
                             maxLines: 5,
                             maxLength: 2000,
                             decoration: const InputDecoration(
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.all(
+                                  Radius.circular(16),
+                                ),
+                              ),
                               labelText: '备注（可选）',
                             ),
                           ),
+                          const SizedBox(height: 12),
                           TextField(
                             controller: link,
                             onChanged: edit,
                             keyboardType: TextInputType.url,
                             decoration: const InputDecoration(
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.all(
+                                  Radius.circular(16),
+                                ),
+                              ),
                               labelText: '视频或原文链接（可选）',
                             ),
                           ),

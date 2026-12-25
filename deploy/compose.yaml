@@ -1,6 +1,6 @@
 services:
   app:
-    image: ${TFT_IMAGE:-table-for-two:0.2.1}
+    image: ${TFT_IMAGE:-table-for-two:0.3.0}
     build:
       context: ..
       dockerfile: deploy/Dockerfile
@@ -13,6 +13,7 @@ services:
       - "127.0.0.1:${TFT_PORT:-18080}:8000"
     volumes:
       - data:/data
+      - ${TFT_ANDROID_DIR:-./app-releases/android}:/app-releases/android:ro
     read_only: true
     tmpfs:
       - /tmp:mode=1777

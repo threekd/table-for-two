@@ -123,7 +123,7 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.byType(InputChip), findsOneWidget);
-      expect(find.byTooltip('收藏洋葱炒鸡蛋'), findsOneWidget);
+      expect(find.byTooltip('收藏洋葱炒鸡蛋'), findsNothing);
     },
   );
 
@@ -172,11 +172,11 @@ void main() {
 
       expect(find.text('今天想吃什么？'), findsOneWidget);
       expect(find.byTooltip('选择洋葱炒鸡蛋'), findsNothing);
+      await tap(find.text('洋葱炒鸡蛋'));
       await tap(find.byTooltip('收藏洋葱炒鸡蛋'));
       expect(api.writes, 1);
       expect(api.reads, 1);
-      expect(find.text('查看菜谱'), findsNothing);
-      await tap(find.text('洋葱炒鸡蛋'));
+      expect(find.text('查看菜谱'), findsOneWidget);
       await tap(find.text('查看菜谱'));
       expect(find.text('菜单'), findsNothing);
       await tap(find.byTooltip('取消收藏洋葱炒鸡蛋'));
@@ -226,20 +226,26 @@ void main() {
       expect(api.last!.queryParameters['is_listed'], 'true');
       await tap(find.text('荤菜'));
       await tap(find.byTooltip('选择洋葱炒鸡蛋'));
+      await tap(find.text('洋葱炒鸡蛋'));
       await tap(find.byTooltip('收藏洋葱炒鸡蛋'));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       await tap(find.text('素菜'));
       await tap(find.byTooltip('选择青菜'));
       await tap(find.text('已选 2 道菜'));
       await tester.enterText(find.byType(TextFormField).first, '少盐');
       await tap(find.byTooltip('收起清单'));
       await tap(find.text('荤菜'));
-      await tap(find.byType(ActionChip));
+      await tap(find.text('标签'));
       await tap(find.text('快手'));
       await tap(find.text('清淡'));
-      await tap(find.text('应用'));
+      await tap(find.text('查看结果'));
       expect(api.last!.queryParametersAll['tag_ids'], ['2', '3']);
       await tap(find.text('只看收藏'));
+      await tap(find.text('洋葱炒鸡蛋'));
       await tap(find.byTooltip('取消收藏洋葱炒鸡蛋'));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       expect(find.text('洋葱炒鸡蛋'), findsNothing);
       expect(draft.note('1'), '少盐');
       await mount(Appearance.minimal);
@@ -248,6 +254,11 @@ void main() {
       expect(find.byTooltip('移除洋葱炒鸡蛋'), findsOneWidget);
       await tap(find.text('已选 2 道菜'));
       expect(find.text('少盐'), findsOneWidget);
+      await tap(find.byTooltip('移除洋葱炒鸡蛋').last);
+      expect(draft.length, 1);
+      await tap(find.text('撤销'));
+      expect(draft.note('1'), '少盐');
+      expect(draft.picks.first.dish.id, '1');
       await tap(find.text('清空'));
       await tap(find.text('保留'));
       expect(draft.length, 2);

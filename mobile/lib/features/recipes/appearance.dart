@@ -1,7 +1,10 @@
+import 'dart:io' show Platform;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../design/recipe_style.dart';
+import 'recipe_view.dart';
 
 enum PrintSize {
   regular('标准', 1),
@@ -35,7 +38,9 @@ class LocalAppearance {
 class AppearanceSheet extends StatefulWidget {
   final ReadingOptions initial;
   final ValueChanged<ReadingOptions> onChanged;
+  final ReadingState? reader;
   const AppearanceSheet({
+    this.reader,
     super.key,
     required this.initial,
     required this.onChanged,
@@ -46,6 +51,22 @@ class AppearanceSheet extends StatefulWidget {
 
 class _SheetState extends State<AppearanceSheet> {
   late ReadingOptions current = widget.initial;
+  bool keep = false;
+  @override
+  void initState() {
+    super.initState();
+    if (widget.reader != null && Platform.isAndroid) loadWake();
+  }
+
+  Future<void> loadWake() async {
+    try {
+      final v = await SharedPreferencesAsync().getBool('reading.wake');
+      if (mounted) setState(() => keep = v ?? false);
+    } on Exception {
+      return;
+    }
+  }
+
   void change(ReadingOptions value) {
     setState(() => current = value);
     widget.onChanged(value);
@@ -68,7 +89,12 @@ class _SheetState extends State<AppearanceSheet> {
                   children: [
                     Row(
                       children: [
-                        Expanded(child: Text('阅读设置', style: style.heading(24))),
+                        const Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: PaperTitle('阅读设置'),
+                          ),
+                        ),
                         TextButton(
                           onPressed: () => Navigator.pop(context),
                           child: const Text('完成'),
@@ -76,7 +102,37 @@ class _SheetState extends State<AppearanceSheet> {
                       ],
                     ),
                     const SizedBox(height: 10),
-                    const Text('视觉主题'),
+                    const PaperRule(),
+                    const SizedBox(height: 14),
+                    if (widget.reader != null) ...[
+                      if (Platform.isAndroid)
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('阅读时保持屏幕常亮'),
+                          value: keep,
+                          onChanged: (v) async {
+                            setState(() => keep = v);
+                            widget.reader!.wake?.call(v);
+                            try {
+                              await SharedPreferencesAsync().setBool(
+                                'reading.wake',
+                                v,
+                              );
+                            } on Exception {
+                              return;
+                            }
+                          },
+                        ),
+                      TextButton(
+                        onPressed: () {
+                          widget.reader!.reset?.call();
+                          Navigator.pop(context);
+                        },
+                        child: const Text('重置本菜阅读进度'),
+                      ),
+                      const Text('轻点步骤序号可标记进度，再点取消。'),
+                    ],
+                    Text('视觉主题', style: style.heading(19)),
                     Wrap(
                       spacing: 10,
                       children: [
@@ -90,7 +146,7 @@ class _SheetState extends State<AppearanceSheet> {
                       ],
                     ),
                     const SizedBox(height: 10),
-                    const Text('菜谱字号'),
+                    Text('菜谱字号', style: style.heading(19)),
                     Wrap(
                       spacing: 10,
                       children: [
@@ -104,9 +160,18 @@ class _SheetState extends State<AppearanceSheet> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    Text(
-                      '生抽 12ml，沿锅边淋入。',
-                      style: TextStyle(fontSize: 16 * current.size.scale),
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: style.rule.withValues(alpha: .5),
+                        ),
+                      ),
+                      child: Text(
+                        '生抽 12ml，沿锅边淋入。',
+                        style: TextStyle(fontSize: 16 * current.size.scale),
+                      ),
                     ),
                   ],
                 ),

@@ -149,6 +149,7 @@ class WishRef(BaseModel):
 class AffectedItem(BaseModel):
     item_id: str
     name: str
+    records: int = 0
     wish_count: int
     wishes: list[WishRef]
 

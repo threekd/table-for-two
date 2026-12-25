@@ -92,3 +92,81 @@ def test_history_names_and_ids_are_per_meal(dinner):
     assert newest["name"] == "新名字" and oldest["name"] == "鸡蛋"
     assert newest["item_id"] == second["items"][0]["id"]
     assert oldest["item_id"] == first["items"][0]["id"] != newest["item_id"]
+
+
+def test_entry_photos_history_and_correction(dinner):
+    _, _, p = dinner
+    result = p.post(OPEN, json=actual(1, 2)).json()
+    item = result["items"][0]["id"]
+    url = "journal/1/writing"
+    data = {"topic": "diary", "rev": 2, "body": "周末"}
+    assert p.put(url, json=data).json()["writing"][0]["mine"]
+    assert p.put(url, json=data).status_code == 409
+    data.update(topic="rating", item_id=item, stars=5, rev=3)
+    assert p.put(url, json={**data, "stars": 6}).status_code == 422
+    assert p.put(url, json=data).is_success
+    assert p.put(
+        url, json={"topic": "lesson", "rev": 4, "item_id": item, "body": "小火"}
+    ).is_success
+    photo = str(picture(p)[0])
+    assert p.put(
+        f"journal/1/items/{item}/photos", json={"rev": 5, "photo_ids": [photo]}
+    ).is_success
+    dish = p.get("journal?dish_id=1").json()["items"][0]["dishes"][0]
+    assert dish["photos"] == [photo] and len(dish["writing"]) == 2
+    for rev, ids in [(6, items(2)), (7, items(2, 1))]:
+        change = {"rev": rev, "actual_items": ids}
+        preview = p.post(PATH + "/corrections/preview", json=change).json()
+        if rev == 6:
+            assert preview["affected"][0]["records"] == 3
+        assert p.post(
+            PATH + "/corrections/commit",
+            json={**change, "impact_token": preview["impact_token"], "confirmed": True},
+        ).is_success
+        assert len(p.get("journal/1").json()["writing"]) == (1 if rev == 6 else 3)
+
+
+def test_atomic_backfill_stats(dinner):
+    from uuid import uuid4
+
+    _, _, p = dinner
+    data = {
+        "key": str(uuid4()),
+        "meal_date": "2025-01-01",
+        "kind": "dinner",
+        "photo_ids": [],
+        "actual_items": items(4),
+    }
+    assert (
+        p.post("journal/backfill", json={**data, "photo_ids": ["999"]}).status_code
+        == 404
+    )
+    first = p.post("journal/backfill", json=data)
+    assert first.is_success
+    assert p.post("journal/backfill", json=data).json() == first.json()
+    assert p.post("journal/backfill", json={**data, "kind": "lunch"}).status_code == 409
+    stats = p.get("journal/stats/summary").json()
+    assert stats["total"] == 1 and stats["ranking"][0]["id"] == "4"
+
+
+def test_separate_member_diaries(dinner):
+    web, headers, phone = dinner
+    phone.post(OPEN, json=actual(1))
+    url = "journal/1/writing"
+    diary = {"topic": "diary", "rev": 2, "body": "one"}
+    assert phone.put(url, json=diary).is_success
+    assert web.put(url, json=diary, headers=headers).status_code == 409
+    assert web.put(
+        url, json={**diary, "rev": 3, "body": "two"}, headers=headers
+    ).is_success
+    assert [x["mine"] for x in phone.get("journal/1").json()["writing"]] == [
+        True,
+        False,
+    ]
+    assert [x["mine"] for x in web.get("journal/1").json()["writing"]] == [False, True]
+    assert (
+        phone.put(url, json={**diary, "rev": 4, "body": ""}).json()["writing"][0][
+            "body"
+        ]
+        == "two"
+    )

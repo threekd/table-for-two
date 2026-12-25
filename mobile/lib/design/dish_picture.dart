@@ -7,11 +7,14 @@ import 'recipe_style.dart';
 typedef ImageLoader = Future<Uint8List> Function(String);
 
 class DishPicture extends StatelessWidget {
-  final String? cover, cutout;
+  final String? cover, cutout, name;
+  final List<String> ingredients;
   final ImageLoader fetch;
   final double width;
   const DishPicture({
     super.key,
+    this.name,
+    this.ingredients = const [],
     this.cover,
     this.cutout,
     required this.fetch,
@@ -28,17 +31,31 @@ class DishPicture extends StatelessWidget {
     return SizedBox(
       width: width,
       height: width * .82,
-      child: _Picture(ids: ids, cutout: cutout, fetch: fetch),
+      child: ids.isEmpty && name != null && style.painted
+          ? FoodArt(dishArt(name!, ingredients), large: width > 120)
+          : _Picture(
+              fallback: name == null || !style.painted
+                  ? null
+                  : dishArt(name!, ingredients),
+              width: width,
+              ids: ids,
+              cutout: cutout,
+              fetch: fetch,
+            ),
     );
   }
 }
 
 class _Picture extends StatefulWidget {
+  final double width;
   final List<String> ids;
+  final int? fallback;
   final String? cutout;
   final ImageLoader fetch;
   const _Picture({
+    required this.width,
     required this.ids,
+    required this.fallback,
     required this.cutout,
     required this.fetch,
   });
@@ -57,6 +74,7 @@ class _PictureState extends State<_Picture> {
     }
   }
 
+  double widgetWidth(BuildContext context) => widget.width;
   void start() {
     result = widget.ids.isEmpty ? null : fetch(widget.ids[index]);
   }
@@ -89,6 +107,15 @@ class _PictureState extends State<_Picture> {
       });
       return const SizedBox.shrink();
     }
+    if (widget.fallback case final art?) {
+      return GestureDetector(
+        onLongPress: () => setState(() {
+          index = 0;
+          start();
+        }),
+        child: FoodArt(art, large: widget.width > 120),
+      );
+    }
     return IconButton(
       tooltip: '重新加载图片',
       onPressed: () => setState(() {
@@ -102,7 +129,7 @@ class _PictureState extends State<_Picture> {
   @override
   Widget build(BuildContext context) {
     final s = RecipeStyle.of(context);
-    final radius = BorderRadius.circular(s.painted ? 22 : 0);
+    final radius = BorderRadius.circular(s.painted ? 14 : 0);
     if (result == null) {
       return DecoratedBox(
         decoration: BoxDecoration(color: s.accent, borderRadius: radius),
@@ -130,6 +157,10 @@ class _PictureState extends State<_Picture> {
         final sticker = s.painted && widget.ids[index] == widget.cutout;
         final image = Image.memory(
           bytes,
+          cacheWidth:
+              (widgetWidth(context) * MediaQuery.devicePixelRatioOf(context))
+                  .ceil()
+                  .clamp(1, 2048),
           fit: sticker ? BoxFit.contain : BoxFit.cover,
           errorBuilder: (_, _, _) => failure(task),
         );

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../design/bowls.dart';
+import '../recipes/appearance.dart';
 import '../recipes/library.dart';
 import 'account_api.dart';
 import 'connect_page.dart';
@@ -255,13 +256,18 @@ class _AccountPageState extends ConsumerState<AccountPage> {
     }
   });
 
-  Future<void> settings() async {
+  Future<void> settings([
+    ReadingOptions? display,
+    ValueChanged<ReadingOptions>? change,
+  ]) async {
     final current = generation;
     final active = session!;
     await Navigator.push<void>(
       context,
       MaterialPageRoute(
         builder: (_) => SettingsPage(
+          display: display,
+          onDisplayChanged: change,
           api: api,
           session: active,
           onExpired: () async {
@@ -352,7 +358,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const Center(
-                      child: CustomPaint(size: Size(145, 84), painter: Bowls()),
+                      child: Brand(width:145),
                     ),
                     const SizedBox(height: 15),
                     Text(

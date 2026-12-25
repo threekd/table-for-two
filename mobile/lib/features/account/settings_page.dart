@@ -2,6 +2,8 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../design/recipe_style.dart';
+import '../recipes/appearance.dart';
 import '../recipes/recipes.dart';
 import 'account_api.dart';
 
@@ -60,12 +62,16 @@ class _PortraitState extends State<AccountPortrait> {
 }
 
 class SettingsPage extends StatefulWidget {
+  final ReadingOptions? display;
+  final ValueChanged<ReadingOptions>? onDisplayChanged;
   final Session session;
   final AccountApi api;
   final Future<void> Function() onExpired;
   final ValueChanged<Session> onUpdate;
   const SettingsPage({
     super.key,
+    this.display,
+    this.onDisplayChanged,
     required this.session,
     required this.api,
     required this.onExpired,
@@ -76,6 +82,7 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
+  late ReadingOptions display = widget.display ?? defaults;
   late Session active = widget.session;
   final nick = TextEditingController(),
       name = TextEditingController(),
@@ -218,7 +225,67 @@ class _SettingsPageState extends State<SettingsPage> {
     next = page['next_cursor'];
   }
 
-  void select(String label) {
+  bool get dirty => switch (section) {
+    '个人资料' => nick.text != active.nickname || avatar != member['avatar']?['id'],
+    '家庭设置' =>
+      name.text != active.household || zone.text != (family['timezone'] ?? ''),
+    '修改密码' => current.text.isNotEmpty || password.text.isNotEmpty,
+    _ => false,
+  };
+
+  Future<bool> confirm(String title, String message, String action) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(title),
+          content: Text(message),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(action),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+
+  Future<bool> discard() async =>
+      !dirty || await confirm('放弃未保存的修改？', '当前填写的内容还没有保存。', '放弃修改');
+
+  Future<void> signOut() async {
+    if (!await confirm('退出登录？', '未提交的选菜和未保存的修改会丢失，已保存的家庭记录不受影响。', '确认退出') ||
+        !mounted) {
+      return;
+    }
+    await run(() async {
+      await request('sessions/current', method: 'DELETE');
+      if (mounted) await widget.onExpired();
+    });
+  }
+
+  void appearance() {
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      clipBehavior: Clip.antiAlias,
+      builder: (_) => AppearanceSheet(
+        initial: display,
+        onChanged: (value) {
+          if (!mounted) return;
+          setState(() => display = value);
+          widget.onDisplayChanged!(value);
+        },
+      ),
+    );
+  }
+
+  Future<void> select(String label) async {
+    if (label == section || !await discard() || !mounted) return;
     setState(() {
       section = label;
       items = [];
@@ -274,12 +341,13 @@ class _SettingsPageState extends State<SettingsPage> {
     padding: const EdgeInsets.symmetric(vertical: 10),
     child: TextField(
       controller: controller,
+      onChanged: (_) => setState(() {}),
       obscureText: secret,
       enableSuggestions: !secret,
       autocorrect: false,
       decoration: InputDecoration(
         labelText: label,
-        border: const OutlineInputBorder(),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
       ),
     ),
   );
@@ -319,108 +387,169 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('账号与设置')),
-    body: SafeArea(
-      child: AbsorbPointer(
-        absorbing: busy,
-        child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            Text(active.origin),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final t in [
-                  '个人资料',
-                  '修改密码',
-                  if (active.admin) ...['家庭设置', '家庭成员', '邀请记录'],
-                ])
-                  ChoiceChip(
-                    label: Text(t),
-                    selected: section == t,
-                    onSelected: (selected) {
-                      if (selected) select(t);
-                    },
-                  ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            if (busy) const LinearProgressIndicator(),
-            if (error != null)
-              Text(
-                error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            if (notice != null) Text(notice!),
-            if (section == '个人资料') ...[
-              Center(
-                child: AccountPortrait(
-                  api: widget.api,
-                  session: active,
-                  id: avatar,
-                  radius: 38,
-                ),
-              ),
-              Wrap(
-                alignment: WrapAlignment.center,
+  Widget build(BuildContext context) {
+    final theme = RecipeStyle.theme(display.theme);
+    final style = theme.extension<RecipeStyle>()!;
+    return Theme(
+      data: theme,
+      child: PopScope(
+        canPop: !busy && !dirty,
+        onPopInvokedWithResult: (popped, _) async {
+          if (!popped && !busy && await discard() && context.mounted) {
+            Navigator.pop(context);
+          }
+        },
+        child: Scaffold(
+          appBar: AppBar(
+            centerTitle: true,
+            title: PaperTitle(widget.display == null ? '账号与设置' : '个人设置'),
+          ),
+          body: SafeArea(
+            child: AbsorbPointer(
+              absorbing: busy,
+              child: ListView(
+                padding: const EdgeInsets.all(20),
                 children: [
-                  TextButton(onPressed: choose, child: const Text('更换头像')),
-                  if (avatar != null)
-                    TextButton(
-                      onPressed: () => setState(() => avatar = null),
-                      child: const Text('移除头像'),
+                  if (widget.display == null) Text(active.origin),
+                  if (widget.display != null) ...[
+                    Text(
+                      active.household,
+                      style: style.heading(22),
+                      textAlign: TextAlign.center,
                     ),
+                    const SizedBox(height: 12),
+                  ],
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final t in [
+                        '个人资料',
+                        '修改密码',
+                        if (active.admin && widget.display == null) ...[
+                          '家庭设置',
+                          '家庭成员',
+                          '邀请记录',
+                        ],
+                      ])
+                        ChoiceChip(
+                          shape: const StadiumBorder(),
+                          selectedColor: style.accent,
+                          label: Text(t),
+                          selected: section == t,
+                          onSelected: (selected) {
+                            if (selected) select(t);
+                          },
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  const PaperRule(),
+                  const SizedBox(height: 14),
+                  if (busy) const LinearProgressIndicator(),
+                  if (error != null)
+                    Text(
+                      error!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  if (notice != null) Text(notice!),
+                  if (section == '个人资料') ...[
+                    Center(
+                      child: AccountPortrait(
+                        api: widget.api,
+                        session: active,
+                        id: avatar,
+                        radius: 38,
+                      ),
+                    ),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      children: [
+                        TextButton(
+                          onPressed: choose,
+                          child: const Text('更换头像'),
+                        ),
+                        if (avatar != null)
+                          TextButton(
+                            onPressed: () => setState(() => avatar = null),
+                            child: const Text('移除头像'),
+                          ),
+                      ],
+                    ),
+                    Text('登录名 · ${member["username"] ?? ""}'),
+                    input('昵称', nick),
+                  ] else if (section == '修改密码') ...[
+                    const Text('修改后所有设备都需要重新登录。'),
+                    input('当前密码', current, secret: true),
+                    input('新密码（至少 12 个字符）', password, secret: true),
+                  ] else if (section == '家庭设置') ...[
+                    Text('服务地址 · ${family["server_url"]}'),
+                    input('餐桌名称', name),
+                    input('家庭时区', zone),
+                  ] else ...[
+                    if (reset != null)
+                      FilledButton(
+                        onPressed: () => run(() async {
+                          await Clipboard.setData(ClipboardData(text: reset!));
+                          notice = '重置链接已复制，请仅发送给对应成员';
+                        }),
+                        child: const Text('复制重置链接'),
+                      ),
+                    if (!busy && items.isEmpty && error == null)
+                      const Text('暂无记录'),
+                    for (final row in items) entry(row),
+                    if (next != null)
+                      TextButton(
+                        onPressed: () => run(() => load(next)),
+                        child: const Text('加载更多'),
+                      ),
+                  ],
+                  if (!listing)
+                    FilledButton(
+                      onPressed: save,
+                      child: Text(section == '修改密码' ? '修改并重新登录' : '保存设置'),
+                    ),
+                  if (section != '修改密码')
+                    TextButton(
+                      onPressed: () async {
+                        if (!await discard() || !mounted) return;
+                        await run(() async {
+                          if (listing) {
+                            await load();
+                          } else {
+                            update(await request('me'));
+                          }
+                          notice = '已重新加载';
+                        });
+                      },
+                      child: const Text('重新加载'),
+                    ),
+                  if (section == '个人资料' && widget.onDisplayChanged != null) ...[
+                    const PaperRule(),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.palette_outlined),
+                      title: const Text('主题与阅读设置'),
+                      subtitle: Text(
+                        '${display.theme.label} · ${display.size.label}字号',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: appearance,
+                    ),
+                    const PaperRule(),
+                    const SizedBox(height: 20),
+                    OutlinedButton(
+                      onPressed: signOut,
+                      child: const Text('退出登录'),
+                    ),
+                  ],
                 ],
               ),
-              Text('登录名 · ${member["username"] ?? ""}'),
-              input('昵称', nick),
-            ] else if (section == '修改密码') ...[
-              const Text('修改后所有设备都需要重新登录。'),
-              input('当前密码', current, secret: true),
-              input('新密码（至少 12 个字符）', password, secret: true),
-            ] else if (section == '家庭设置') ...[
-              Text('服务地址 · ${family["server_url"]}'),
-              input('餐桌名称', name),
-              input('家庭时区', zone),
-            ] else ...[
-              if (reset != null)
-                FilledButton(
-                  onPressed: () => run(() async {
-                    await Clipboard.setData(ClipboardData(text: reset!));
-                    notice = '重置链接已复制，请仅发送给对应成员';
-                  }),
-                  child: const Text('复制重置链接'),
-                ),
-              if (!busy && items.isEmpty && error == null) const Text('暂无记录'),
-              for (final row in items) entry(row),
-              if (next != null)
-                TextButton(
-                  onPressed: () => run(() => load(next)),
-                  child: const Text('加载更多'),
-                ),
-            ],
-            if (!listing)
-              FilledButton(
-                onPressed: save,
-                child: Text(section == '修改密码' ? '修改并重新登录' : '保存设置'),
-              ),
-            if (section != '修改密码')
-              TextButton(
-                onPressed: () => run(() async {
-                  if (listing) {
-                    await load();
-                  } else {
-                    update(await request('me'));
-                  }
-                  notice = '已重新加载';
-                }),
-                child: const Text('重新加载'),
-              ),
-          ],
+            ),
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

@@ -14,18 +14,19 @@ from tempfile import TemporaryDirectory
 from zipfile import ZIP_STORED, ZipFile
 
 from app.core.settings import Settings
-from app.db.validation import ADDITIONS, CURRENT, schema, validate_meals
+from app.db.validation import ADDITIONS, CURRENT, WRITING, schema, validate_meals
 from app.modules.recipes.parser import VERSION
 from app.serve import exclusive
 
 FORMAT = 1
 DATABASE = "family.sqlite3"
-RELEASE = "0.2.1"
+RELEASE = "0.3.0"
 BASE_COUNTS = ("users", "dishes", "recipes", "media", "recipe_imports")
 COUNT_TABLES = {
     "003": BASE_COUNTS,
     "004": BASE_COUNTS + ADDITIONS,
-    CURRENT: BASE_COUNTS + ADDITIONS,
+    "005": BASE_COUNTS + ADDITIONS,
+    CURRENT: BASE_COUNTS + ADDITIONS + WRITING,
 }
 
 

@@ -1,8 +1,9 @@
+import '../../design/feedback.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../design/bowls.dart';
 import '../../design/dish_picture.dart';
 import '../../design/recipe_style.dart';
 import '../account/account_api.dart';
@@ -23,12 +24,14 @@ import 'appearance.dart';
 import 'cooking.dart';
 import 'recipe_view.dart';
 import 'recipes.dart';
+import '../updates/channel.dart';
+import '../updates/about.dart';
 
 class RecipeLibrary extends StatefulWidget {
   final AccountApi api;
   final Session session;
   final Widget account;
-  final VoidCallback? onProfile;
+  final void Function(ReadingOptions, ValueChanged<ReadingOptions>)? onProfile;
   final Future<bool> Function()? onVerify;
   final Future<void> Function() onExpired;
   final LocalAppearance? preferences;
@@ -48,6 +51,23 @@ class RecipeLibrary extends StatefulWidget {
 
 class _RecipeLibraryState extends State<RecipeLibrary>
     with WidgetsBindingObserver {
+  late final updates = Updates(widget.api, widget.session);
+  void checkUpdates() {
+    if (!mounted || !updates.enabled) return;
+    updates.check(
+      prompt: () async {
+        if (mounted &&
+            foreground &&
+            inMenu &&
+            selected == null &&
+            ModalRoute.of(context)?.isCurrent == true &&
+            !(menu.currentState?.searching ?? false)) {
+          await showUpdate(context, updates);
+        }
+      },
+    );
+  }
+
   late final repository = RecipeRepository(widget.api, widget.session);
   late final preferences = widget.preferences ?? LocalAppearance();
   late final favorites = Favorites(repository, widget.onExpired);
@@ -71,6 +91,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
     FocusScope.of(page).unfocus();
     final saved = await pushPage<Wish>(page, WishForm(wishes, initial: term));
     if (saved != null && page.mounted && mounted) {
+      feedbackNote(page, '已放入许愿池', face: 2);
       wishFeedback?.cancel();
       setState(() {
         wishFeedback = Timer(const Duration(seconds: 3), () {
@@ -297,8 +318,21 @@ class _RecipeLibraryState extends State<RecipeLibrary>
   }
 
   Future<void> submit(BuildContext context, ActionType action) async {
+    final before = table.draft.length;
     final result = await editPlan(context, table, action);
     if (!mounted || result == null) return;
+    if (context.mounted) {
+      feedbackNote(
+        context,
+        action == ActionType.submit
+            ? (before == table.draft.length
+                  ? '已打开餐桌，清单已保留'
+                  : table.draft.length > 0
+                  ? '已加入餐桌，未提交的菜已保留'
+                  : '已加入餐桌')
+            : '已新建餐次',
+      );
+    }
     if (tab != 2) {
       switchTab(2);
     } else {
@@ -308,6 +342,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
 
   final menu = GlobalKey<MenuPageState>();
   Dish? preview;
+  bool showSearch = false;
   final search = TextEditingController();
   final listScroll = ScrollController();
   final readings = <(String?, String), ReadingState>{};
@@ -391,6 +426,9 @@ class _RecipeLibraryState extends State<RecipeLibrary>
     if (hasTable) table.addListener(syncTable);
     restore();
     load();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      checkUpdates();
+    });
   }
 
   Future<void> restore() async {
@@ -424,6 +462,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
     polling?.cancel();
     if (hasTable) table.dispose();
     if (hasWishes) accountPanel.dispose();
+    updates.dispose();
     favorites.dispose();
     search.dispose();
     listScroll.dispose();
@@ -435,7 +474,12 @@ class _RecipeLibraryState extends State<RecipeLibrary>
     lifecycle++;
     foreground = state == AppLifecycleState.resumed;
     polling?.cancel();
-    if (foreground) resume();
+    if (foreground) {
+      resume();
+      checkUpdates();
+    } else if (state == AppLifecycleState.paused) {
+      updates.token?.cancel();
+    }
   }
 
   Future<void> resume() async {
@@ -562,19 +606,13 @@ class _RecipeLibraryState extends State<RecipeLibrary>
       } else if (inMenu && preview != null && selected == null) {
         final failedDish = preview!;
         preview = null;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(error!),
-            action: SnackBarAction(
-              label: '重试',
-              onPressed: () {
-                if (mounted && inMenu && selected == null) {
-                  openRecipe(failedDish);
-                }
-              },
-            ),
-          ),
-        );
+        if (e is AccountError && (e.status == 404 || e.status == 410)) {
+          menu.currentState?.refresh();
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('菜品已移除，正在刷新菜单')));
+        } else {
+          menu.currentState?.showDish(failedDish, failure: error);
+        }
         error = null;
       }
     } finally {
@@ -636,7 +674,13 @@ class _RecipeLibraryState extends State<RecipeLibrary>
       useSafeArea: true,
       isScrollControlled: true,
       clipBehavior: Clip.antiAlias,
-      builder: (_) => AppearanceSheet(initial: display, onChanged: update),
+      builder: (_) => AppearanceSheet(
+        initial: display,
+        onChanged: update,
+        reader: selected == null
+            ? null
+            : readings[(readingMeal?.id, selected!.id)],
+      ),
     );
   }
 
@@ -650,6 +694,8 @@ class _RecipeLibraryState extends State<RecipeLibrary>
         builder: (context) {
           final style = RecipeStyle.of(context);
           final showingMenu = inMenu && dish == null;
+          final searchMenu =
+              showingMenu && menu.currentState?.searching == true;
           return PopScope(
             canPop:
                 dish == null &&
@@ -670,9 +716,12 @@ class _RecipeLibraryState extends State<RecipeLibrary>
               drawer: dish == null
                   ? hasWishes
                         ? HomeDrawer(
+                            updates: updates,
                             api: widget.api,
                             session: widget.session,
-                            profile: widget.onProfile,
+                            profile: widget.onProfile == null
+                                ? null
+                                : () => widget.onProfile!(display, update),
                             pool: () => pool(context),
                             appearance: settings,
                             server: () => pushPage<void>(
@@ -739,10 +788,19 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                                         child: Column(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            Icon(item.$2),
+                                            PenIcon(
+                                              const [
+                                                'book',
+                                                'pot',
+                                                'table',
+                                                'journal',
+                                              ][item.$3],
+                                              item.$2,
+                                              size: 26,
+                                            ),
                                             Text(
                                               item.$1,
-                                              style: style.heading(16),
+                                              style: style.heading(15),
                                             ),
                                           ],
                                         ),
@@ -756,247 +814,303 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                       ),
                     )
                   : null,
-              appBar: AppBar(
-                leading: dish == null
-                    ? Builder(
-                        builder: (ctx) => IconButton(
-                          tooltip: '餐桌账号',
-                          icon: AccountPortrait(
-                            api: widget.api,
-                            session: widget.session,
-                            id: widget
-                                .session
-                                .profile['member']?['avatar']?['id'],
-                            radius: 13,
-                          ),
-                          onPressed: () => Scaffold.of(ctx).openDrawer(),
-                        ),
-                      )
-                    : BackButton(onPressed: back),
-                titleSpacing: 0,
-                title: showingMenu
-                    ? Row(
-                        children: [
-                          const CustomPaint(
-                            size: Size(44, 26),
-                            painter: Bowls(),
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              "Table for Two",
+              appBar: searchMenu
+                  ? AppBar(
+                      automaticallyImplyLeading: false,
+                      leading: IconButton(
+                        tooltip: '退出搜索',
+                        onPressed: menu.currentState!.toggleSearch,
+                        icon: const PenIcon('back', Icons.arrow_back),
+                      ),
+                      titleSpacing: 0,
+                      title: Padding(
+                        padding: const EdgeInsets.only(right: 12),
+                        child: menu.currentState!.searchField(),
+                      ),
+                    )
+                  : AppBar(
+                      leading: dish == null
+                          ? Builder(
+                              builder: (ctx) => IconButton(
+                                tooltip: '餐桌账号',
+                                icon: AccountPortrait(
+                                  api: widget.api,
+                                  session: widget.session,
+                                  id: widget
+                                      .session
+                                      .profile['member']?['avatar']?['id'],
+                                  radius: 18,
+                                ),
+                                onPressed: () => Scaffold.of(ctx).openDrawer(),
+                              ),
+                            )
+                          : BackButton(onPressed: back),
+                      titleSpacing: 0,
+                      centerTitle: dish == null && !showingMenu,
+                      title: showingMenu
+                          ? Brand(
+                              width: 40,
+                              word:
+                                  MediaQuery.textScalerOf(context).scale(16) <
+                                      23 &&
+                                  MediaQuery.sizeOf(context).width >= 335,
+                            )
+                          : readingMeal != null
+                          ? Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  readingMeal!.name,
+                                  style: style.heading(18),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                Text(
+                                  readingMeal!.date,
+                                  style: TextStyle(
+                                    color: style.muted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            )
+                          : Text(
+                              dish?.name ??
+                                  (tab == 3
+                                      ? '食记'
+                                      : tab == 2
+                                      ? '餐桌'
+                                      : hasMenu
+                                      ? '菜谱'
+                                      : widget.session.household),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: style.heading(20),
+                              style: style.heading(dish == null ? 26 : 20),
                             ),
-                          ),
-                        ],
-                      )
-                    : readingMeal != null
-                    ? Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            readingMeal!.name,
-                            style: style.heading(18),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          Text(
-                            readingMeal!.date,
-                            style: TextStyle(color: style.muted, fontSize: 12),
-                          ),
-                        ],
-                      )
-                    : Text(
-                        dish?.name ??
-                            (tab == 3
-                                ? '食记'
-                                : tab == 2
-                                ? '餐桌'
-                                : widget.session.household),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: style.heading(20),
-                      ),
-                actions: [
-                  if (showingMenu && hasWishes)
-                    TextButton(
-                      onPressed: () => quickWish(context),
-                      child: wishFeedback == null
-                          ? const Text('许愿')
-                          : Semantics(
-                              liveRegion: true,
-                              label: '已放入许愿池，继续许愿',
-                              child: const Icon(Icons.check_rounded),
-                            ),
-                    ),
-                  if (tab == 3)
-                    IconButton(
-                      tooltip: '刷新食记',
-                      icon: const Icon(Icons.refresh),
-                      onPressed: watchTable,
-                    )
-                  else if (tab == 2 && dish == null)
-                    TextButton(
-                      onPressed: () => submit(context, ActionType.create),
-                      child: const Text('新建餐次'),
-                    )
-                  else if (showingMenu)
-                    IconButton(
-                      tooltip: "搜索菜单",
-                      onPressed: () => menu.currentState?.toggleSearch(),
-                      icon: const Icon(Icons.search),
-                    )
-                  else ...[
-                    if (dish != null) FavoriteButton(favorites, dish),
-                    IconButton(
-                      tooltip: '阅读设置',
-                      onPressed: settings,
-                      icon: const Icon(Icons.text_fields_rounded),
-                    ),
-                    IconButton(
-                      tooltip: '刷新',
-                      onPressed: busy ? null : refresh,
-                      icon: const Icon(Icons.refresh),
-                    ),
-                  ],
-                ],
-              ),
-              body: SafeArea(
-                child: IndexedStack(
-                  index: dish == null ? tab : 0,
-                  children: [
-                    Column(
-                      children: [
-                        SizedBox(
-                          height: 3,
-                          child: busy ? const LinearProgressIndicator() : null,
-                        ),
-                        if (error != null)
+                      actions: [
+                        if (showingMenu && hasWishes)
                           TextButton(
-                            onPressed: () => load(
-                              id: retryId,
-                              more: moreFailed,
-                              meal: retryMeal,
-                            ),
-                            child: Text('$error · 重试'),
-                          ),
-                        if (readingMeal != null &&
-                            reason == null &&
-                            error == null &&
-                            table.error != null)
-                          TableRefreshError(table),
-                        if (dish != null && pendingVersion != null)
-                          TextButton(
-                            onPressed: acceptUpdate,
-                            child: const Text('正文已更新 · 加载新版并重置本菜进度'),
-                          ),
-                        if (dish != null && reason != null)
-                          Wrap(
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              Text(reason!),
-                              if (hasJournal && reason == '这餐已开饭')
-                                TextButton(
-                                  onPressed: () => showRecord(readingMeal!.id),
-                                  child: const Text('查看食记'),
-                                ),
-                              TextButton(
-                                onPressed: () => load(id: dish.id),
-                                child: const Text('单独查阅'),
-                              ),
-                              TextButton(
-                                onPressed: back,
-                                child: Text(tab == 2 ? '返回餐桌' : '返回菜谱'),
-                              ),
-                            ],
-                          )
-                        else if (readingMeal != null &&
-                            readingMeal!.planned.length > 1)
-                          DishTabs(
-                            items: readingMeal!.planned,
-                            id: dish!.id,
-                            open: (id) => readMeal(readingMeal!, id),
-                          ),
-                        Expanded(
-                          child: RefreshIndicator(
-                            onRefresh: refresh,
-                            child: dish == null
-                                ? library(style)
-                                : MediaQuery(
-                                    data: MediaQuery.of(context).copyWith(
-                                      textScaler: TextScaler.linear(
-                                        MediaQuery.textScalerOf(context)
-                                                .scale(16) /
-                                            16 *
-                                            display.size.scale,
+                            onPressed: () => quickWish(context),
+                            child: wishFeedback == null
+                                ? Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const PenIcon(
+                                        'star',
+                                        Icons.star_border,
+                                        size: 18,
                                       ),
-                                    ),
-                                    child: SwipeRecipes(
-                                      move:
-                                          reason == null &&
-                                              (readingMeal?.planned.length ??
-                                                      0) >
-                                                  1
-                                          ? moveDish
-                                          : null,
-                                      child: RecipeView(
-                                        key: ValueKey((
-                                          readingMeal?.id,
-                                          dish.id,
-                                          dish.bodyRev,
-                                        )),
-                                        note: readingMeal
-                                            ?.byDish(dish.id)
-                                            ?.note,
-                                        dish: dish,
-                                        loadPhoto: repository.thumbnail,
-                                        reading: readings.putIfAbsent((
-                                          readingMeal?.id,
-                                          dish.id,
-                                        ), ReadingState.new),
-                                      ),
-                                    ),
+                                      Text('许愿', style: style.heading(17)),
+                                    ],
+                                  )
+                                : Semantics(
+                                    liveRegion: true,
+                                    label: '已放入许愿池，继续许愿',
+                                    child: const Icon(Icons.check_rounded),
                                   ),
                           ),
-                        ),
+                        if (tab == 3) ...[
+                          IconButton(
+                            tooltip: '筛选食记',
+                            icon: const PenIcon('filter', Icons.tune),
+                            onPressed: () =>
+                                timeline.currentState?.toggleFilters(),
+                          ),
+                          IconButton(
+                            tooltip: '餐桌足迹',
+                            icon: const PenIcon('stats', Icons.bar_chart),
+                            onPressed: () => timeline.currentState?.stats(),
+                          ),
+                        ] else if (tab == 2 && dish == null)
+                          ListenableBuilder(
+                            listenable: table,
+                            builder: (_, _) => table.current == null
+                                ? const SizedBox.shrink()
+                                : TextButton.icon(
+                                    icon: const PenIcon(
+                                      'add',
+                                      Icons.add,
+                                      size: 18,
+                                    ),
+                                    onPressed: () =>
+                                        submit(context, ActionType.create),
+                                    label: Text(
+                                      '新建餐次',
+                                      style: style.heading(17),
+                                    ),
+                                  ),
+                          )
+                        else if (showingMenu)
+                          IconButton(
+                            tooltip: "搜索菜单",
+                            onPressed: () => menu.currentState?.toggleSearch(),
+                            icon: const PenIcon('search', Icons.search),
+                          )
+                        else ...[
+                          if (dish != null) FavoriteButton(favorites, dish),
+                          IconButton(
+                            tooltip: '阅读设置',
+                            onPressed: settings,
+                            icon: const Icon(Icons.text_fields_rounded),
+                          ),
+                          if (dish == null && hasTable)
+                            IconButton(
+                              tooltip: '搜索菜谱',
+                              icon: const PenIcon('search', Icons.search),
+                              onPressed: () {
+                                setState(() => showSearch = !showSearch);
+                                if (listScroll.hasClients) listScroll.jumpTo(0);
+                              },
+                            )
+                          else
+                            IconButton(
+                              tooltip: '刷新',
+                              onPressed: busy ? null : refresh,
+                              icon: const Icon(Icons.refresh),
+                            ),
+                        ],
                       ],
                     ),
-                    if (hasMenu)
-                      MenuPage(
-                        key: menu,
-                        verify: widget.onVerify == null ? null : available,
-                        onWish: hasWishes ? () => quickWish(context) : null,
-                        onSearchChanged: () => setState(() {}),
-                        favorites: favorites,
-                        onLibrary: () => switchTab(0),
-                        draft: hasTable ? table.draft : null,
-                        onSubmit: hasTable
-                            ? () => submit(context, ActionType.submit)
-                            : null,
-                        opening: busy && preview != null,
-                        onRecipe: openRecipe,
+              body: SafeArea(
+                child: Paper(
+                  IndexedStack(
+                    index: dish == null ? tab : 0,
+                    children: [
+                      Column(
+                        children: [
+                          SizedBox(
+                            height: 3,
+                            child: busy
+                                ? const LinearProgressIndicator()
+                                : null,
+                          ),
+                          if (error != null)
+                            TextButton(
+                              onPressed: () => load(
+                                id: retryId,
+                                more: moreFailed,
+                                meal: retryMeal,
+                              ),
+                              child: Text('$error · 重试'),
+                            ),
+                          if (readingMeal != null &&
+                              reason == null &&
+                              error == null &&
+                              table.error != null)
+                            TableRefreshError(table),
+                          if (dish != null && pendingVersion != null)
+                            TextButton(
+                              onPressed: acceptUpdate,
+                              child: const Text('正文已更新 · 加载新版并重置本菜进度'),
+                            ),
+                          if (dish != null && reason != null)
+                            Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(reason!),
+                                if (hasJournal && reason == '这餐已开饭')
+                                  TextButton(
+                                    onPressed: () =>
+                                        showRecord(readingMeal!.id),
+                                    child: const Text('查看食记'),
+                                  ),
+                                TextButton(
+                                  onPressed: () => load(id: dish.id),
+                                  child: const Text('单独查阅'),
+                                ),
+                                TextButton(
+                                  onPressed: back,
+                                  child: Text(tab == 2 ? '返回餐桌' : '返回菜谱'),
+                                ),
+                              ],
+                            )
+                          else if (readingMeal != null &&
+                              readingMeal!.planned.length > 1)
+                            DishTabs(
+                              items: readingMeal!.planned,
+                              id: dish!.id,
+                              open: (id) => readMeal(readingMeal!, id),
+                            ),
+                          Expanded(
+                            child: RefreshIndicator(
+                              onRefresh: refresh,
+                              child: dish == null
+                                  ? library(style)
+                                  : MediaQuery(
+                                      data: MediaQuery.of(context).copyWith(
+                                        textScaler: TextScaler.linear(
+                                          MediaQuery.textScalerOf(context)
+                                                  .scale(16) /
+                                              16 *
+                                              display.size.scale,
+                                        ),
+                                      ),
+                                      child: SwipeRecipes(
+                                        move:
+                                            reason == null &&
+                                                (readingMeal?.planned.length ??
+                                                        0) >
+                                                    1
+                                            ? moveDish
+                                            : null,
+                                        child: RecipeView(
+                                          key: ValueKey((
+                                            readingMeal?.id,
+                                            dish.id,
+                                            dish.bodyRev,
+                                          )),
+                                          note: readingMeal
+                                              ?.byDish(dish.id)
+                                              ?.note,
+                                          dish: dish,
+                                          loadPhoto: repository.thumbnail,
+                                          reading: readings.putIfAbsent((
+                                            readingMeal?.id,
+                                            dish.id,
+                                          ), ReadingState.new),
+                                        ),
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        ],
                       ),
-                    if (hasTable)
-                      TablePage(
-                        table: table,
-                        favorites: favorites,
-                        toMenu: () => switchTab(1),
-                        read: readMeal,
-                        journal: hasJournal
-                            ? (m, photos) => fromTable(context, m, photos)
-                            : null,
-                      ),
-                    if (hasJournal)
-                      Timeline(
-                        key: timeline,
-                        api: journal,
-                        open: showRecord,
-                        switchTab: switchTab,
-                      ),
-                  ],
+                      if (hasMenu)
+                        MenuPage(
+                          key: menu,
+                          verify: widget.onVerify == null ? null : available,
+                          onWish: hasWishes ? () => quickWish(context) : null,
+                          onSearchChanged: () => setState(() {}),
+                          favorites: favorites,
+                          onLibrary: () => switchTab(0),
+                          draft: hasTable ? table.draft : null,
+                          onSubmit: hasTable
+                              ? () => submit(context, ActionType.submit)
+                              : null,
+                          opening: busy && preview != null,
+                          onRecipe: openRecipe,
+                        ),
+                      if (hasTable)
+                        TablePage(
+                          create: () => submit(context, ActionType.create),
+                          table: table,
+                          favorites: favorites,
+                          toMenu: () => switchTab(1),
+                          read: readMeal,
+                          journal: hasJournal
+                              ? (m, photos) => fromTable(context, m, photos)
+                              : null,
+                        ),
+                      if (hasJournal)
+                        Timeline(
+                          key: timeline,
+                          api: journal,
+                          open: showRecord,
+                          switchTab: switchTab,
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1018,8 +1132,44 @@ class _RecipeLibraryState extends State<RecipeLibrary>
           padding: const EdgeInsets.fromLTRB(0, 4, 0, 8),
           child: Column(
             children: [
-              if (hasTable)
+              if (!hasTable || showSearch || search.text.isNotEmpty)
+                TextField(
+                  autofocus: hasTable && showSearch,
+                  controller: search,
+                  onChanged: query,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (_) => load(),
+                  decoration: InputDecoration(
+                    hintText: '搜索菜名或食材',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: search.text.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: '清空搜索',
+                            onPressed: () {
+                              search.clear();
+                              query('');
+                            },
+                            icon: const Icon(Icons.close),
+                          ),
+                    filled: true,
+                    fillColor: s.accent.withValues(alpha: .43),
+                    isDense: true,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+              if (hasTable &&
+                  (table.cooking != null ||
+                      dishes.isNotEmpty ||
+                      table.error != null))
                 CookingHeader(
+                  toMenu: () => switchTab(1),
+                  step: (meal, id) =>
+                      readings[(meal, id)]?.bookmark ??
+                      readings[(meal, id)]?.step?.$1,
                   table: table,
                   repository: repository,
                   open: readMeal,
@@ -1030,7 +1180,14 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                 ),
               Row(
                 children: [
-                  Expanded(child: RecipeHeading(hasTable ? '全部菜谱' : '我的菜谱')),
+                  Expanded(
+                    child: hasTable
+                        ? const Align(
+                            alignment: Alignment.centerLeft,
+                            child: PaperTitle('全部菜谱'),
+                          )
+                        : const RecipeHeading('我的菜谱'),
+                  ),
                   Text(
                     '${dishes.length}${cursor == null ? "" : "+"} 道',
                     style: TextStyle(color: s.muted),
@@ -1038,33 +1195,6 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                 ],
               ),
               const SizedBox(height: 10),
-              TextField(
-                controller: search,
-                onChanged: query,
-                textInputAction: TextInputAction.search,
-                onSubmitted: (_) => load(),
-                decoration: InputDecoration(
-                  hintText: '搜索菜名或食材',
-                  prefixIcon: const Icon(Icons.search),
-                  suffixIcon: search.text.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: '清空搜索',
-                          onPressed: () {
-                            search.clear();
-                            query('');
-                          },
-                          icon: const Icon(Icons.close),
-                        ),
-                  filled: true,
-                  fillColor: s.accent.withValues(alpha: .43),
-                  isDense: true,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
-              ),
             ],
           ),
         );
@@ -1082,7 +1212,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
           padding: const EdgeInsets.only(top: 54),
           child: Column(
             children: [
-              const CustomPaint(size: Size(150, 90), painter: Bowls()),
+              Scene(search.text.isEmpty ? 3 : 5),
               const SizedBox(height: 22),
               Text(
                 search.text.trim().isEmpty ? '还没有菜谱' : '没有匹配的菜谱',
@@ -1096,10 +1226,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
         );
       }
       final d = dishes[i];
-      final hint = [
-        if (d.category != null) d.category!,
-        ...d.ingredients,
-      ].join(' · ');
+      final hint = [...d.ingredients].join(' · ');
       return Column(
         key: ValueKey(d.id),
         children: [
@@ -1115,6 +1242,9 @@ class _RecipeLibraryState extends State<RecipeLibrary>
               child: Row(
                 children: [
                   DishPicture(
+                    name: d.name,
+                    ingredients: d.ingredients,
+                    width: 76,
                     cover: d.cover,
                     cutout: d.cutout,
                     fetch: repository.thumbnail,
@@ -1130,7 +1260,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                             padding: const EdgeInsets.only(top: 5),
                             child: Text(
                               !d.hasSteps ? '待补充菜谱' : hint,
-                              maxLines: 2,
+                              maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(color: s.muted, fontSize: 13),
                             ),

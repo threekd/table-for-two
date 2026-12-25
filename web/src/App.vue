@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import AuthShell from "./features/account/AuthShell.vue";
 import AccountPanel from "./features/account/AccountPanel.vue";
+const download = ref(location.hash === "#download");
 const resetToken = ref(
   new URLSearchParams(location.hash.slice(1)).get("reset") ?? "",
 );
@@ -30,6 +31,8 @@ onMounted(check);
 <template>
   <AccountPanel
     v-if="connected"
+    :download="download"
+    @downloaded="download = false"
     :empty="status === 'empty'"
     :token="token"
     :reset-token="resetToken"

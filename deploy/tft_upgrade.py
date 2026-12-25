@@ -45,7 +45,7 @@ def manifest(base, state):
             / f"table-for-two-{state['release']}-linux-amd64.tar",
         )
         and data["api"] == 1
-        and data["schema"] in ("004", "005")
+        and data["schema"] in ("004", "005", "006")
         and data["parser"] == "1",
         "Matching release files required",
     )
@@ -305,6 +305,9 @@ with exclusive(root):
 
 
 def launch(base, state):
+    releases = base / "app-releases/android"
+    releases.mkdir(parents=True, exist_ok=True, mode=0o755)
+    releases.chmod(0o755)
     # Only trusted, fixed container settings. Do not execute bundle-provided scripts.
     docker(
         "run",
@@ -332,6 +335,8 @@ def launch(base, state):
         f"127.0.0.1:{state['port']}:8000",
         "-v",
         state["volume"] + ":/data",
+        "-v",
+        str(releases) + ":/app-releases/android:ro",
         "--health-cmd",
         """python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/instance',timeout=4)" """,
         "--health-interval",
@@ -510,10 +515,12 @@ def change(base, state, target, action, source=None):
         mark(base, job, "migrating")
         populate(state, new, source[0] if source else None)
         result = launch(base, new)
-        require(
-            result["counts"] == (source[2] if source else row)["counts"],
-            "Changed inventory",
-        )
+        expected = (source[2] if source else row)["counts"].copy()
+        if not source and "journal_entries" in result["counts"]:
+            # Only a forward migration may add the two empty journal tables.
+            expected.setdefault("journal_entries", 0)
+            expected.setdefault("item_photos", 0)
+        require(result["counts"] == expected, "Changed inventory")
         blocked(state)
         mark(base, job, "review")
     except Exception as error:

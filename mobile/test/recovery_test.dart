@@ -226,11 +226,17 @@ void main() {
       final api = Changing()..plans.clear();
       await small(t, api, theme);
       for (final label in ['收藏洋葱炒鸡蛋', '选择洋葱炒鸡蛋']) {
+        if (label.startsWith('收藏')) {
+          await tap(t, find.text('洋葱炒鸡蛋').first);
+        }
         final target = find.byTooltip(label);
         final size = t.getSize(target);
         expect(size.shortestSide, greaterThanOrEqualTo(48));
         expect(t.getSemantics(target).getSemanticsData().tooltip, label);
         await tap(t, target);
+        if (label.startsWith('收藏')) {
+          await back(t);
+        }
       }
       await tap(t, find.text('荤菜'));
       await tap(t, find.text('只看收藏'));
@@ -239,6 +245,7 @@ void main() {
       await t.pump(const Duration(milliseconds: 450));
       await t.pumpAndSettle();
       expect(api.last!.queryParameters['favorites_only'], 'true');
+      await tap(t, find.byTooltip('退出搜索'));
       await tap(t, find.text('许愿'));
       await t.enterText(find.byType(TextField).first, '番茄汤');
       t.view.viewInsets = const FakeViewPadding(bottom: 260);
@@ -296,7 +303,7 @@ void main() {
       await tap(t, find.text('查看菜谱'));
       expect(find.text('本餐备注 · 清汤'), findsOneWidget);
       await back(t);
-      await tap(t, find.text('开饭啦'));
+      await tap(t, find.text('确认开饭'));
       await tap(t, find.text('补一道菜'));
       await tap(t, find.text('素菜'));
       await tap(t, find.text('青菜'));
@@ -314,7 +321,7 @@ void main() {
       await tap(t, find.byTooltip('关闭核对'));
       await tap(t, find.text('放弃本次核对'));
       expect(api.completions, 0);
-      await tap(t, find.text('开饭啦'));
+      await tap(t, find.text('确认开饭'));
       await tap(t, find.text('确认开饭 · 2 道菜'));
       await tap(t, find.text('查看食记'));
       await tap(t, find.text('洋葱炒鸡蛋'));

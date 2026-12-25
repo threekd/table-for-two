@@ -12,6 +12,7 @@ from app.db.database import transaction
 from app.db.schema_001 import media, users
 from app.db.schema_002 import dishes
 from app.db.schema_004 import meal_photos, wishes
+from app.db.schema_006 import pictures
 from app.modules.identity.routes import check_session
 from app.modules.identity.security import Problem, now
 
@@ -63,6 +64,7 @@ def referenced(db, i):
                 .where(or_(dishes.c.cover_id == i, dishes.c.cutout_id == i))
                 .exists(),
                 select(users.c.id).where(users.c.avatar_id == i).exists(),
+                select(pictures.c.id).where(pictures.c.media_id == i).exists(),
                 select(meal_photos.c.meal_id)
                 .where(meal_photos.c.media_id == i)
                 .exists(),

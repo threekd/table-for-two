@@ -91,7 +91,11 @@ void main() {
       await tap(t, find.byType(BackButton));
       await tap(t, find.text('早餐'));
       await tap(t, find.text('菜谱'));
-      expect(find.text('2026-01-01 · 晚餐'), findsOneWidget);
+      expect(
+        find.descendant(of: find.byTooltip('切换本餐'), matching: find.text('晚餐')),
+        findsOneWidget,
+      );
+      await tap(t, find.byTooltip('搜索菜谱'));
       await t.enterText(find.byType(TextField), '鸡蛋');
       await t.pump(const Duration(milliseconds: 350));
       await t.pumpAndSettle();
@@ -109,7 +113,8 @@ void main() {
       expect(find.byTooltip('切换本餐'), findsNothing);
       expect(find.text('全部菜谱'), findsOneWidget);
       api.plans['1'] = meal('1', 'dinner');
-      await tap(t, find.byTooltip('刷新'));
+      await t.drag(find.text('本餐菜谱'), const Offset(0, 350));
+      await t.pumpAndSettle();
       await tap(t, find.textContaining('去餐桌加菜'));
       expect(find.text('去选菜'), findsOneWidget);
       expect(find.text('查看菜谱'), findsNothing);
@@ -217,7 +222,13 @@ void main() {
         expect(find.text('本餐备注 · 不加葱'), findsOneWidget);
       } else {
         await tap(t, find.text('菜谱'));
-        expect(find.textContaining('· 夜宵'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byTooltip('切换本餐'),
+            matching: find.text('夜宵'),
+          ),
+          findsOneWidget,
+        );
       }
       await t.pumpWidget(const SizedBox());
     });

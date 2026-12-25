@@ -32,11 +32,15 @@ class CookingHeader extends StatelessWidget {
     required this.repository,
     required this.open,
     required this.toTable,
+    this.toMenu,
+    this.step,
   });
   final MealTable table;
   final RecipeRepository repository;
   final void Function(Meal, String) open;
   final VoidCallback toTable;
+  final VoidCallback? toMenu;
+  final int? Function(String, String)? step;
 
   @override
   Widget build(BuildContext context) {
@@ -53,44 +57,75 @@ class CookingHeader extends StatelessWidget {
             onPressed: () => table.dismissNotice(),
             child: Text('${table.cookingNotice} · 知道了'),
           ),
-        if (meal != null) ...[
-          PopupMenuButton<String>(
-            tooltip: '切换本餐',
-            onSelected: (id) => table.manualRefresh(select: id),
-            itemBuilder: (_) => [
-              for (final m in table.activeMeals)
-                PopupMenuItem(
-                  value: m.id,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(m.label),
-                      Text(
-                        m.hint,
-                        style: const TextStyle(fontSize: 13),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
+        if (meal == null && table.error == null && !table.loading) ...[
+          const PaperTitle('本餐菜谱'),
+          Row(
+            children: [
+              const Scene(3, width: 112),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('今天还没有安排餐次'),
+                    TextButton(onPressed: toMenu, child: const Text('去菜单选菜 →')),
+                  ],
                 ),
+              ),
             ],
-            child: SizedBox(
-              height: 46,
-              child: Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      meal.label,
-                      style: style.heading(19),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+          ),
+          const PaperRule(),
+        ],
+        if (meal != null) ...[
+          Row(
+            children: [
+              const Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: PaperTitle("本餐菜谱"),
+                ),
+              ),
+              Flexible(
+                child: PopupMenuButton<String>(
+                  tooltip: '切换本餐',
+                  onSelected: (id) => table.manualRefresh(select: id),
+                  itemBuilder: (_) => [
+                    for (final m in table.activeMeals)
+                      PopupMenuItem(
+                        value: m.id,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(m.label),
+                            Text(
+                              m.hint,
+                              style: const TextStyle(fontSize: 13),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                  child: SizedBox(
+                    height: 46,
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            meal.date == table.today ? meal.name : meal.label,
+                            style: style.heading(19),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const Icon(Icons.expand_more),
+                      ],
                     ),
                   ),
-                  const Icon(Icons.expand_more),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
           if (meal.planned.isEmpty)
             TextButton(
@@ -98,33 +133,27 @@ class CookingHeader extends StatelessWidget {
               child: const Text('还没有计划制作的菜 · 去餐桌加菜'),
             )
           else
-            SingleChildScrollView(
+            Padding(
+              padding: EdgeInsets.zero,
               key: ValueKey(meal.id),
-              scrollDirection: Axis.horizontal,
-              child: Row(
+              child: Column(
                 children: [
                   for (final item in meal.planned)
-                    InkWell(
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
                       onTap: () => open(meal, item.dishId),
-                      child: SizedBox(
-                        width: 98,
-                        child: Column(
-                          children: [
-                            DishPicture(
-                              cover: item.cover,
-                              cutout: item.cutout,
-                              fetch: repository.thumbnail,
-                              width: 64,
-                            ),
-                            Text(
-                              item.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: style.heading(15),
-                            ),
-                          ],
-                        ),
+                      leading: DishPicture(
+                        name: item.name,
+                        cover: item.cover,
+                        cutout: item.cutout,
+                        fetch: repository.thumbnail,
+                        width: 58,
                       ),
+                      title: Text(item.name, style: style.heading(19)),
+
+                      trailing: step?.call(meal.id, item.dishId) == null
+                          ? const Icon(Icons.chevron_right)
+                          : Text('第${step!(meal.id, item.dishId)}步'),
                     ),
                 ],
               ),
@@ -175,24 +204,62 @@ class _DishTabsState extends State<DishTabs> {
   @override
   Widget build(BuildContext context) {
     final style = RecipeStyle.of(context);
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Row(
-        children: [
-          for (final item in widget.items)
-            TextButton(
-              key: widget.id == item.dishId ? active : ValueKey(item.dishId),
-              onPressed: () => widget.open(item.dishId),
-              child: widget.id == item.dishId
-                  ? Swash(
-                      color: style.accent,
-                      child: Text(item.name, style: style.heading(17)),
-                    )
-                  : Text(item.name, style: TextStyle(color: style.muted)),
+    return Row(
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                for (final item in widget.items)
+                  TextButton(
+                    key: widget.id == item.dishId
+                        ? active
+                        : ValueKey(item.dishId),
+                    onPressed: () => widget.open(item.dishId),
+                    child: widget.id == item.dishId
+                        ? Swash(
+                            color: style.accent,
+                            child: Text(item.name, style: style.heading(17)),
+                          )
+                        : Text(item.name, style: TextStyle(color: style.muted)),
+                  ),
+              ],
             ),
-        ],
-      ),
+          ),
+        ),
+        IconButton(
+          tooltip: '切换菜谱',
+          icon: const Icon(Icons.expand_more),
+          onPressed: () async {
+            final id = await showModalBottomSheet<String>(
+              context: context,
+              useSafeArea: true,
+              builder: (ctx) => SafeArea(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    ListTile(
+                      title: PaperTitle('本餐 · 共 ${widget.items.length} 道菜'),
+                    ),
+                    for (final item in widget.items)
+                      ListTile(
+                        title: Text(item.name),
+
+                        trailing: widget.id == item.dishId
+                            ? const Icon(Icons.check)
+                            : null,
+                        onTap: () => Navigator.pop(ctx, item.dishId),
+                      ),
+                  ],
+                ),
+              ),
+            );
+            if (mounted && id != null) widget.open(id);
+          },
+        ),
+      ],
     );
   }
 }

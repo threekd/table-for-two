@@ -5,6 +5,10 @@ plugins {
 }
 
 // Keep the isolated test entrypoint away from the daily app's storage.
+val visualLab = System.getenv("TFT_VISUAL_LAB") == "1"
+check(visualLab == (project.findProperty("target")?.toString()?.endsWith("visual_lab.dart") == true))
+val updateTest = System.getenv("TFT_UPDATE_TEST") == "1"
+check(updateTest || project.findProperty("target")?.toString()?.endsWith("update_trial.dart") != true)
 val pairTest = System.getenv("TFT_PAIR_TEST") == "1"
 check(pairTest || project.findProperty("target")?.toString()?.endsWith("device_pair.dart") != true) {
     "Build device_pair.dart with TFT_PAIR_TEST=1 to use its separate Android package."
@@ -37,7 +41,7 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = if (pairTest) ".pair16" else ".debug"
+            applicationIdSuffix = if (visualLab) ".visual" else if (updateTest) ".updatecheck" else if (pairTest) ".pair16" else ".debug"
         }
     }
 }

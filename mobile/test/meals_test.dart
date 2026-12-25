@@ -161,7 +161,8 @@ void main() {
       await tap(tester, find.text('放弃餐次'));
       await tap(tester, find.text('确认放弃'));
       expect(api.plans.keys.single, '2');
-      expect(find.text('2026-01-01 · 夜宵'), findsOneWidget);
+      expect(find.text('今天 · 01月01日'), findsOneWidget);
+      expect(find.text('夜宵'), findsOneWidget);
       await tap(tester, find.text('菜单'));
       expect(find.text('已选 1 道菜'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
@@ -220,7 +221,14 @@ void main() {
       await mount(tester, api);
       await tap(tester, find.text('餐桌'));
       await tap(tester, find.byTooltip('编辑洋葱炒鸡蛋'));
+      await tap(tester, find.text('编辑备注'));
       await tester.enterText(find.byType(TextField).last, '少盐');
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('继续编辑'));
+      expect(find.text('少盐'), findsOneWidget);
+      expect(api.patches, 0);
       api.plans['1']!['rev'] = 2;
       api.plans['1']!['items'] = [egg('对方的备注')];
       await tap(tester, find.text('保存这道菜'));

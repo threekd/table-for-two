@@ -21,7 +21,7 @@ from pathlib import Path
 
 from tft_recipes import export_recipes, migrate, read_recipes
 
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 IMAGE = "table-for-two:" + VERSION
 TAR = f"table-for-two-{VERSION}-linux-amd64.tar"
 FILES = {
@@ -81,7 +81,7 @@ def bundle(path, expected, dest=None, version=VERSION):
             manifest = json.loads(z.read("deploy/release.json"))
             require(
                 manifest["release"] == version
-                and manifest["schema"] in ("004", "005")
+                and manifest["schema"] in ("004", "005", "006")
                 and manifest["api"] == 1,
                 "Unsupported release",
             )
@@ -447,10 +447,18 @@ def install(base, project, domain, port, package, sha, apply=False):
     }}""",
             )
         )
+        android = base / "app-releases/android"
+        android.mkdir(parents=True, exist_ok=True)
+        android.chmod(0o755)
         override = release / "instance.json"
         override.write_text(
             json.dumps(
-                {"volumes": {"data": {"external": True, "name": wanted["volume"]}}}
+                {
+                    "volumes": {"data": {"external": True, "name": wanted["volume"]}},
+                    "services": {
+                        "app": {"volumes": [f"{android}:/app-releases/android:ro"]}
+                    },
+                }
             )
         )
         if not existing:

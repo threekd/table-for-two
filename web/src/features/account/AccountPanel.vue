@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import AppDownload from "./AppDownload.vue";
+import { Download } from "@lucide/vue";
+const downloading = ref(false);
 import AuthShell from "./AuthShell.vue";
 import SecretField from "./SecretField.vue";
 import ZoneField from "./ZoneField.vue";
@@ -25,11 +28,12 @@ import {
 } from "./api";
 
 const props = defineProps<{
+  download: boolean;
   empty: boolean;
   token: string;
   resetToken: string;
 }>();
-const emit = defineEmits<{ consumed: [] }>();
+const emit = defineEmits<{ downloaded: []; consumed: [] }>();
 const mode = ref<"reset" | "create" | "join" | "login">(
   props.empty
     ? "create"
@@ -76,6 +80,7 @@ function sessionExpired() {
 onMounted(() => expired.addEventListener("expired", sessionExpired));
 onBeforeUnmount(() => expired.removeEventListener("expired", sessionExpired));
 function reset() {
+  downloading.value = false;
   clearTimeout(welcomeTimer);
   goStep(false);
   invalid.value = false;
@@ -246,6 +251,14 @@ function logout() {
         <House />{{ profile.member.is_admin ? "家庭管理" : "我的家庭"
         }}<ChevronRight />
       </button>
+      <button
+        @click="
+          close();
+          downloading = true;
+        "
+      >
+        <Download />下载 App<ChevronRight />
+      </button>
       <button @click="openSettings('关于', close)">
         <Info />关于 Table for Two<ChevronRight />
       </button>
@@ -262,6 +275,12 @@ function logout() {
       ><div v-if="notice" role="status" class="auth-toast">
         {{ notice }}<button @click="notice = ''">知道了</button>
       </div>
+      <AppDownload
+        v-if="downloading || download"
+        @close="
+          downloading = false;
+          emit('downloaded');
+        " />
       <SettingsPanel
         v-if="settings"
         :initial="settings"

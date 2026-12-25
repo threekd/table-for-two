@@ -26,6 +26,7 @@ from app.modules.meals.completion import router as completion
 from app.modules.meals.journal import router as journal
 from app.modules.meals.routes import router as meals
 from app.modules.media.routes import router as pictures
+from app.modules.updates import router as updates
 from app.modules.wishes import router as wishes
 
 logger = getLogger("uvicorn.error")
@@ -181,7 +182,7 @@ def create_app(settings: Settings) -> FastAPI:
     api.include_router(
         exchange, prefix="/api/v1", responses={"default": {"model": Error}}
     )
-    for extra in (taxonomy, pictures, meals, completion, journal, wishes):
+    for extra in (taxonomy, pictures, meals, completion, journal, wishes, updates):
         api.include_router(
             extra, prefix="/api/v1", responses={"default": {"model": Error}}
         )

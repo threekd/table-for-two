@@ -87,37 +87,56 @@ class _WishPoolState extends State<WishPool> with WidgetsBindingObserver {
     if (mounted) load();
   }
 
+  Future<void> shortcut(Wish wish) async {
+    if (wish.meal != null) {
+      await widget.api.showMeal(wish.meal!);
+    } else if (wish.dish?.hasSteps == true) {
+      await widget.api.read(wish.dish!.id);
+    }
+    if (mounted) await load();
+  }
+
   @override
   Widget build(BuildContext context) {
     final style = RecipeStyle.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: Text(archived ? '已归档' : '许愿池'),
+        centerTitle: true,
+        title: PaperTitle(archived ? '已归档' : '许愿池'),
         actions: [
+          if (archived)
+            IconButton(
+              tooltip: '返回当前愿望',
+              icon: const Icon(Icons.unarchive_outlined),
+              onPressed: () {
+                archived = false;
+                state = null;
+                load(reset: true);
+              },
+            ),
           if (!archived)
             TextButton(onPressed: () => open(null), child: const Text('许个愿')),
-          PopupMenuButton<bool>(
-            tooltip: '愿望更多',
-            onSelected: (v) {
-              archived = v;
-              state = null;
-              load(reset: true);
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                value: !archived,
-                child: Text(archived ? '返回许愿池' : '查看归档'),
-              ),
-            ],
-          ),
+          if (!archived)
+            PopupMenuButton<bool>(
+              tooltip: '愿望更多',
+              onSelected: (v) {
+                archived = v;
+                state = null;
+                load(reset: true);
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(value: true, child: const Text('查看归档')),
+              ],
+            ),
         ],
       ),
       body: SafeArea(
         child: Column(
           children: [
+            const PaperRule(),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               child: Row(
                 spacing: 6,
                 children: [
@@ -127,6 +146,8 @@ class _WishPoolState extends State<WishPool> with WidgetsBindingObserver {
                   }.entries)
                     ChoiceChip(
                       label: Text(e.value),
+                      shape: const StadiumBorder(),
+                      selectedColor: style.accent,
                       showCheckmark: false,
                       selected: state == e.key,
                       onSelected: (_) {
@@ -137,6 +158,7 @@ class _WishPoolState extends State<WishPool> with WidgetsBindingObserver {
                 ],
               ),
             ),
+            const PaperRule(),
             if (loading) const LinearProgressIndicator(),
             if (error != null)
               TextButton(onPressed: load, child: Text('$error · 重试')),
@@ -151,66 +173,32 @@ class _WishPoolState extends State<WishPool> with WidgetsBindingObserver {
                     if (!loading && error == null && records.isEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 64),
-                        child: Center(
-                          child: Text(
-                            archived
-                                ? '还没有归档愿望'
-                                : state == null
-                                ? '想吃的下一道菜，先记在这里'
-                                : '没有这类愿望',
-                          ),
+                        child: Column(
+                          children: [
+                            const Scene(7),
+                            const SizedBox(height: 16),
+                            Text(
+                              archived
+                                  ? '还没有归档愿望'
+                                  : state == null
+                                  ? '想吃的下一道菜，先记在这里'
+                                  : '没有这类愿望',
+                            ),
+                            if (!archived && state == null)
+                              TextButton(
+                                onPressed: () => open(null),
+                                child: const Text('写下第一个愿望'),
+                              ),
+                          ],
                         ),
                       ),
                     for (final w in records.values)
-                      Card(
+                      _WishNote(
                         key: ValueKey(w.id),
-                        elevation: 0,
-                        color: style.accent.withValues(alpha: .28),
-                        margin: const EdgeInsets.only(bottom: 14),
-                        child: InkWell(
-                          onTap: () => open(w),
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Row(
-                              children: [
-                                if (w.image != null) ...[
-                                  DishPicture(
-                                    cover: w.image,
-                                    fetch: widget.api.repo.thumbnail,
-                                    width: 76,
-                                  ),
-                                  const SizedBox(width: 12),
-                                ],
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(w.name, style: style.heading(21)),
-                                      Text(
-                                        w.label,
-                                        style: TextStyle(color: style.muted),
-                                      ),
-                                      if (w.note != null)
-                                        Text(
-                                          w.note!,
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      if (w.dish != null)
-                                        Text(
-                                          '已关联 · ${w.dish!.name}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                                const Icon(Icons.chevron_right),
-                              ],
-                            ),
-                          ),
-                        ),
+                        wish: w,
+                        api: widget.api,
+                        onOpen: () => open(w),
+                        onShortcut: () => shortcut(w),
                       ),
                     if (cursor != null)
                       TextButton(
@@ -223,6 +211,147 @@ class _WishPoolState extends State<WishPool> with WidgetsBindingObserver {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _WishNote extends StatelessWidget {
+  const _WishNote({
+    super.key,
+    required this.wish,
+    required this.api,
+    required this.onOpen,
+    required this.onShortcut,
+  });
+  final Wish wish;
+  final Wishes api;
+  final VoidCallback onOpen, onShortcut;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = RecipeStyle.of(context);
+    final shade = switch (wish.state) {
+      'learning' => style.accent,
+      'fulfilled' => style.portion,
+      _ => style.marker,
+    };
+    final meal = wish.meal != null;
+    final action = meal || wish.dish?.hasSteps == true;
+    final tint = style.painted && !wish.archived ? shade : style.accent;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10, bottom: 14),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Material(
+            color: Color.alphaBlend(tint.withValues(alpha: .42), style.paper),
+            borderRadius: BorderRadius.circular(14),
+            elevation: style.painted ? 1 : 0,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: onOpen,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 20, 12, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        if (wish.image != null) ...[
+                          DishPicture(
+                            cover: wish.image,
+                            fetch: api.repo.thumbnail,
+                            width: 70,
+                          ),
+                          const SizedBox(width: 12),
+                        ],
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                wish.name,
+                                style: style.heading(22),
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                wish.label,
+                                style: TextStyle(color: style.muted),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right),
+                      ],
+                    ),
+                    if (wish.note != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          wish.note!,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    if (wish.url != null || wish.dish != null || action) ...[
+                      const SizedBox(height: 10),
+                      const PaperRule(),
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 12,
+                        children: [
+                          if (wish.url != null)
+                            const Icon(Icons.link, semanticLabel: '有参考链接'),
+                          if (wish.dish != null)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Text(
+                                '已关联 · ${wish.dish!.name}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          if (action)
+                            TextButton.icon(
+                              onPressed: onShortcut,
+                              icon: Icon(
+                                meal
+                                    ? Icons.calendar_today_outlined
+                                    : Icons.menu_book_outlined,
+                                size: 18,
+                              ),
+                              label: Text(meal ? '查看食记' : '查看菜谱'),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (style.painted)
+            Positioned(
+              top: -6,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                child: Center(
+                  child: Transform.rotate(
+                    angle: -.055,
+                    child: Container(
+                      width: 72,
+                      height: 15,
+                      color: style.accent.withValues(alpha: .85),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

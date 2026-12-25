@@ -1,9 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../design/bowls.dart';
 import '../../design/recipe_style.dart';
 import 'account_api.dart';
 import 'settings_page.dart';
+import '../updates/channel.dart';
+import '../updates/about.dart';
 
 class HomeDrawer extends StatelessWidget {
   const HomeDrawer({
@@ -14,7 +15,9 @@ class HomeDrawer extends StatelessWidget {
     required this.pool,
     required this.server,
     required this.appearance,
+    required this.updates,
   });
+  final Updates updates;
   final AccountApi api;
   final Session session;
   final VoidCallback? profile;
@@ -23,70 +26,97 @@ class HomeDrawer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final member = session.profile['member'];
+    final style = RecipeStyle.of(context);
+    Widget entry(
+      IconData icon,
+      String title,
+      VoidCallback action, {
+      Widget? trailing,
+    }) => ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      leading: Swash(
+        color: style.accent,
+        child: Icon(icon, color: style.ink),
+      ),
+      title: Text(title, style: style.heading(20)),
+      trailing: trailing ?? const Icon(Icons.chevron_right),
+      onTap: action,
+    );
     void open(VoidCallback next) {
       Navigator.pop(context);
       next();
     }
 
     return Drawer(
+      backgroundColor: style.paper,
       child: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(14),
           children: [
+            const SizedBox(height: 12),
             ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 6),
               leading: AccountPortrait(
                 api: api,
                 session: session,
                 id: member?['avatar']?['id'],
-                radius: 22,
+                radius: 32,
               ),
               title: Text(
                 member?['nickname'] ?? '个人设置',
                 style: RecipeStyle.of(context).heading(21),
               ),
-              subtitle: Text(session.household),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    session.household,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (profile != null)
+                    Swash(
+                      color: style.marker,
+                      underline: true,
+                      child: const Text('个人设置'),
+                    ),
+                ],
+              ),
               trailing: const Icon(Icons.chevron_right),
               onTap: profile == null ? null : () => open(profile!),
             ),
+            const SizedBox(height: 20),
             const PaperRule(),
-            ListTile(
-              leading: const Icon(Icons.auto_awesome_outlined),
-              title: const Text('许愿池'),
-              onTap: () => open(pool),
-            ),
-            ListTile(
-              leading: const Icon(Icons.palette_outlined),
-              title: const Text('主题与阅读设置'),
-              onTap: () => open(appearance),
-            ),
-            ListTile(
-              leading: const Icon(Icons.dns_outlined),
-              title: const Text('服务器设置'),
-              onTap: () => open(server),
-            ),
-            ListTile(
-              leading: const Icon(Icons.info_outline),
-              title: const Text('关于应用'),
-              onTap: () {
-                Navigator.pop(context);
-                showAboutDialog(
-                  context: context,
-                  applicationName: 'Table for Two',
-                  applicationVersion: const String.fromEnvironment(
-                    'TFT_APP_VERSION',
-                    defaultValue: '开发版',
-                  ),
-                  applicationIcon: const CustomPaint(
-                    size: Size(58, 34),
-                    painter: Bowls(),
+            entry(Icons.auto_awesome_outlined, '许愿池', () => open(pool)),
+            entry(Icons.palette_outlined, '主题与阅读设置', () => open(appearance)),
+            const PaperRule(),
+            entry(Icons.dns_outlined, '服务器设置', () => open(server)),
+            entry(
+              Icons.info_outline,
+              '关于应用',
+              () {
+                final nav = Navigator.of(context);
+                final theme = Theme.of(context);
+                nav.pop();
+                nav.push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        Theme(data: theme, child: AppAbout(updates)),
                   ),
                 );
               },
+              trailing: ListenableBuilder(
+                listenable: updates,
+                builder: (_, child) => updates.next == null
+                    ? const Icon(Icons.chevron_right)
+                    : Swash(
+                        color: RecipeStyle.of(context).marker,
+                        child: const Text('新版本'),
+                      ),
+              ),
             ),
             const SizedBox(height: 40),
-            const Center(
-              child: CustomPaint(size: Size(132, 78), painter: Bowls()),
-            ),
+            const Center(child: Brand(width: 132)),
             Center(
               child: Text(
                 'Table for Two',
@@ -141,7 +171,7 @@ class _ServerPageState extends State<ServerPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('服务器设置')),
+    appBar: AppBar(centerTitle: true, title: const PaperTitle('服务器设置')),
     body: SafeArea(
       child: Column(
         children: [

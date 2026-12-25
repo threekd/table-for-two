@@ -4,6 +4,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:table_for_two/features/account/account_api.dart';
+import 'package:table_for_two/features/account/settings_page.dart';
+import 'package:table_for_two/features/recipes/appearance.dart';
 import 'package:table_for_two/main.dart';
 
 class FakeApi extends AccountApi {
@@ -102,6 +104,54 @@ class Editable extends FakeApi {
 }
 
 void main() {
+  testWidgets(
+    'personal settings protect drafts and share reading preferences',
+    (t) async {
+      final api = FakeApi();
+      final session = await api.restore('https://test.example', 'test');
+      var options = defaults;
+      var signedOut = false;
+      await t.pumpWidget(
+        MaterialApp(
+          home: SettingsPage(
+            api: api,
+            session: session,
+            display: options,
+            onDisplayChanged: (value) => options = value,
+            onUpdate: (_) {},
+            onExpired: () async {
+              signedOut = true;
+            },
+          ),
+        ),
+      );
+      Future<void> tap(String label) async {
+        await t.ensureVisible(find.text(label));
+        await t.tap(find.text(label));
+        await t.pumpAndSettle();
+      }
+
+      await t.enterText(find.byType(TextField).first, '修改中');
+      await t.pumpAndSettle();
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await tap('取消');
+      expect(find.text('修改中'), findsOneWidget);
+      await tap('修改密码');
+      await tap('取消');
+      await tap('主题与阅读设置');
+      await tap('大号');
+      await tap('完成');
+      expect(options.size, PrintSize.large);
+      expect(find.text('修改中'), findsOneWidget);
+      await tap('退出登录');
+      await tap('取消');
+      expect(signedOut, isFalse);
+      await tap('退出登录');
+      await tap('确认退出');
+      expect(signedOut, isTrue);
+    },
+  );
   test('reset links are bound to the selected server and fragment', () {
     const origin = 'https://food.example';
     final token = 'a' * 43;

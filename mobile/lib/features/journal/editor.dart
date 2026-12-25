@@ -172,6 +172,8 @@ class _EditorState extends State<_Editor> {
           if (added.isNotEmpty) Text('增加 · ${added.join("、")}'),
           for (final a in affected) ...[
             Text('移出 · ${a["name"]}'),
+            if ((a['records'] ?? 0) > 0)
+              Text('关联的 ${a["records"]} 条照片、评价或心得将隐藏，恢复此菜后可见。'),
             for (final w in rows(a, 'wishes'))
               Text('关联愿望 · ${w["name"]}${w["archived"] ? "（已归档）" : ""}'),
           ],

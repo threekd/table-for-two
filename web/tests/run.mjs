@@ -6,6 +6,27 @@ import { resolve } from "node:path";
 const dir = resolve("../.local/e2e", randomUUID());
 mkdirSync(dir, { recursive: true });
 const env = process.env;
+const files = await import("node:fs");
+env.TFT_ANDROID_RELEASES = resolve(dir, "updates");
+files.mkdirSync(resolve(env.TFT_ANDROID_RELEASES, "20"), { recursive: true });
+files.writeFileSync(
+  resolve(env.TFT_ANDROID_RELEASES, "current.json"),
+  JSON.stringify({ builds: [20] }),
+);
+files.writeFileSync(resolve(env.TFT_ANDROID_RELEASES, "20/app.apk"), "demo");
+files.writeFileSync(
+  resolve(env.TFT_ANDROID_RELEASES, "20/release.json"),
+  JSON.stringify({
+    platform: "android",
+    channel: "stable",
+    version_name: "0.2.2",
+    version_code: 20,
+    release_notes: ["在线更新"],
+    published_at: new Date().toISOString(),
+    file_size: 4,
+    sha256: createHash("sha256").update("demo").digest("hex"),
+  }),
+);
 env.TFT_ENVIRONMENT = "test";
 env.TFT_DB_PATH = resolve(dir, "test.sqlite3");
 env.TFT_TLS_CERT = resolve(dir, "cert.pem");

@@ -112,6 +112,53 @@ Future<void> pool(WidgetTester t) async {
 }
 
 void main() {
+  testWidgets('wish shortcut opens meal directly and preserves status filter', (
+    t,
+  ) async {
+    final api = PoolApi();
+    api.wish.addAll({
+      'state': 'fulfilled',
+      'fulfilled_date': '2026-01-01',
+      'meal_id': '1',
+      'fulfilled_item_id': '1',
+    });
+    await start(t, api);
+    await pool(t);
+    await tap(t, find.text('已实现'));
+    await tap(t, find.text('查看食记'));
+    expect(find.text('食记详情'), findsOneWidget);
+    await back(t);
+    expect(find.text('愿望详情'), findsNothing);
+    expect(
+      t.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '已实现')).selected,
+      isTrue,
+    );
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('narrow wish notes handle long text and archive navigation', (
+    t,
+  ) async {
+    final api = PoolApi();
+    api.wish.addAll({
+      'name': '想吃的菜' * 20,
+      'note': '多一点蒜' * 30,
+      'source_url': 'https://example.com',
+    });
+    await start(t, api);
+    t.view.physicalSize = const Size(320, 600);
+    t.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    await pool(t);
+    expect(find.byKey(const ValueKey('1')), findsOneWidget);
+    await tap(t, find.byTooltip('愿望更多'));
+    await tap(t, find.text('查看归档'));
+    expect(find.text('还没有归档愿望'), findsOneWidget);
+    await tap(t, find.byTooltip('返回当前愿望'));
+    expect(find.text('许愿池'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'every tab returns from drawer and keeps its active destination',
     (t) async {
@@ -126,9 +173,12 @@ void main() {
           '菜单': '今天想吃什么？',
           '餐桌': '查看食记',
           '菜谱': '全部菜谱',
-          '食记': '开始日期',
+          '食记': '食记日历',
         }[entry]!;
-        expect(find.text(marker), findsOneWidget);
+        expect(
+          entry == '食记' ? find.byTooltip('筛选食记') : find.text(marker),
+          findsOneWidget,
+        );
       }
       await tap(t, find.byTooltip('餐桌账号'));
       await tap(t, find.text('服务器设置'));
@@ -138,6 +188,7 @@ void main() {
       await tap(t, find.text('关于应用'));
       expect(find.text('Table for Two'), findsOneWidget);
       await back(t);
+      await tap(t, find.byTooltip('筛选食记'));
       expect(find.text('开始日期'), findsOneWidget);
       await t.pumpWidget(const SizedBox());
     },
@@ -152,6 +203,7 @@ void main() {
       await t.enterText(find.byType(TextField), '想吃鸡蛋');
       await t.pump(const Duration(milliseconds: 450));
       await t.pumpAndSettle();
+      await tap(t, find.byTooltip('退出搜索'));
       await tap(t, find.text('许愿'));
       expect(
         t.widget<TextField>(find.byType(TextField).first).controller!.text,

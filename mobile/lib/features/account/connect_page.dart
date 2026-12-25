@@ -75,19 +75,7 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Center(
-                    child: CustomPaint(size: Size(205, 120), painter: Bowls()),
-                  ),
-                  const Text(
-                    'Table for Two',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontFamily: 'serif',
-                      fontSize: 26,
-                      fontStyle: FontStyle.italic,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
+                  const Center(child: Brand(width: 74, word: true)),
                   const SizedBox(height: 36),
                   const Text(
                     '连接到餐桌',

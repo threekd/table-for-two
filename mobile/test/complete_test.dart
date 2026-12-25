@@ -123,7 +123,7 @@ void main() {
       final api = setup();
       await mount(t, api);
       await tap(t, find.text('餐桌'));
-      await tap(t, find.text('开饭啦'));
+      await tap(t, find.text('确认开饭'));
       api.plans['1']!['rev'] = 2;
       api.plans['1']!['items'] = [
         egg('少糖'),
@@ -139,7 +139,7 @@ void main() {
       expect(api.completedBody!['actual_items'], [
         {'dish_id': '1', 'note': '少糖'},
       ]);
-      expect(find.text('开饭啦'), findsNothing);
+      expect(find.text('确认开饭'), findsNothing);
       await t.pumpWidget(const SizedBox());
     },
   );

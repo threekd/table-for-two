@@ -314,7 +314,8 @@ class _WishDetailState extends State<WishDetail> {
     final done = wish.state == 'fulfilled';
     return Scaffold(
       appBar: AppBar(
-        title: const Text('愿望详情'),
+        centerTitle: true,
+        title: const PaperTitle('愿望详情'),
         actions: [
           TextButton(onPressed: busy ? null : edit, child: const Text('编辑')),
         ],
@@ -341,7 +342,9 @@ class _WishDetailState extends State<WishDetail> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Text(wish.name, style: style.heading(25)),
+                          const PaperRule(),
+                          const SizedBox(height: 18),
+                          Text(wish.name, style: style.heading(26)),
                           if (wish.archived) const Text('已归档'),
                           if (wish.image != null)
                             PhotoStrip(api.repo, [wish.image!], width: 232),
@@ -360,6 +363,8 @@ class _WishDetailState extends State<WishDetail> {
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
+                          const SizedBox(height: 12),
+                          Text('愿望进度', style: style.heading(19)),
                           Wrap(
                             spacing: 6,
                             children: [
@@ -373,6 +378,9 @@ class _WishDetailState extends State<WishDetail> {
                           ),
                           const SizedBox(height: 12),
                           const PaperRule(),
+                          const SizedBox(height: 14),
+                          Text('关联的菜品', style: style.heading(19)),
+                          const SizedBox(height: 8),
                           if (d == null) ...[
                             FilledButton(
                               onPressed: choose,

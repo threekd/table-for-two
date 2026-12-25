@@ -66,6 +66,11 @@
             "title": "Name",
             "type": "string"
           },
+          "records": {
+            "default": 0,
+            "title": "Records",
+            "type": "integer"
+          },
           "wish_count": {
             "title": "Wish Count",
             "type": "integer"
@@ -132,6 +137,55 @@
           "access_token"
         ],
         "title": "Auth",
+        "type": "object"
+      },
+      "Backfill": {
+        "additionalProperties": false,
+        "properties": {
+          "actual_items": {
+            "items": {
+              "$ref": "#/components/schemas/ActualItem"
+            },
+            "title": "Actual Items",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "breakfast",
+              "lunch",
+              "dinner",
+              "late_night",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "meal_date": {
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "title": "Meal Date",
+            "type": "string"
+          },
+          "photo_ids": {
+            "items": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "type": "string"
+            },
+            "title": "Photo Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "meal_date",
+          "kind",
+          "actual_items",
+          "photo_ids"
+        ],
+        "title": "Backfill",
         "type": "object"
       },
       "Batch": {
@@ -1000,6 +1054,61 @@
         "title": "EditorPreview",
         "type": "object"
       },
+      "Entry": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "maxLength": 2000,
+            "title": "Body",
+            "type": "string"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9][0-9]{0,17}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "rev": {
+            "title": "Rev",
+            "type": "integer"
+          },
+          "stars": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stars"
+          },
+          "topic": {
+            "enum": [
+              "diary",
+              "rating",
+              "lesson"
+            ],
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rev",
+          "topic",
+          "body"
+        ],
+        "title": "Entry",
+        "type": "object"
+      },
       "Error": {
         "properties": {
           "code": {
@@ -1221,55 +1330,6 @@
         "title": "Group",
         "type": "object"
       },
-      "History": {
-        "properties": {
-          "date_text": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Date Text"
-          },
-          "kind": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Kind"
-          },
-          "raw": {
-            "title": "Raw",
-            "type": "string"
-          },
-          "version": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Version"
-          }
-        },
-        "required": [
-          "version",
-          "date_text",
-          "kind",
-          "raw"
-        ],
-        "title": "History",
-        "type": "object"
-      },
       "Household": {
         "properties": {
           "instance_key": {
@@ -1359,7 +1419,7 @@
           },
           "history": {
             "items": {
-              "$ref": "#/components/schemas/History"
+              "$ref": "#/components/schemas/app__modules__recipes__legacy__History"
             },
             "title": "History",
             "type": "array"
@@ -1732,9 +1792,28 @@
         "properties": {
           "meal": {
             "$ref": "#/components/schemas/Meal"
+          },
+          "pictures": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Pictures",
+            "type": "object"
+          },
+          "writing": {
+            "items": {
+              "$ref": "#/components/schemas/Writing"
+            },
+            "title": "Writing",
+            "type": "array"
           }
         },
         "required": [
+          "writing",
+          "pictures",
           "meal"
         ],
         "title": "JournalDetail",
@@ -1773,6 +1852,22 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "photos": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "writing": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Writing"
+            },
+            "title": "Writing",
+            "type": "array"
           }
         },
         "required": [
@@ -1804,9 +1899,14 @@
               }
             ],
             "title": "Next Cursor"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
           }
         },
         "required": [
+          "total",
           "items",
           "next_cursor"
         ],
@@ -2823,7 +2923,7 @@
           },
           "history": {
             "items": {
-              "$ref": "#/components/schemas/History"
+              "$ref": "#/components/schemas/app__modules__recipes__legacy__History"
             },
             "title": "History",
             "type": "array"
@@ -2913,6 +3013,78 @@
           "client_kind"
         ],
         "title": "Redeem",
+        "type": "object"
+      },
+      "Release": {
+        "properties": {
+          "channel": {
+            "const": "stable",
+            "title": "Channel",
+            "type": "string"
+          },
+          "download_path": {
+            "readOnly": true,
+            "title": "Download Path",
+            "type": "string"
+          },
+          "file_size": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 536870912.0,
+            "title": "File Size",
+            "type": "integer"
+          },
+          "minimum_supported_code": {
+            "default": 1,
+            "title": "Minimum Supported Code",
+            "type": "integer"
+          },
+          "platform": {
+            "const": "android",
+            "title": "Platform",
+            "type": "string"
+          },
+          "published_at": {
+            "format": "date-time",
+            "title": "Published At",
+            "type": "string"
+          },
+          "release_notes": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Release Notes",
+            "type": "array"
+          },
+          "sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "version_code": {
+            "exclusiveMinimum": 0.0,
+            "title": "Version Code",
+            "type": "integer"
+          },
+          "version_name": {
+            "pattern": "^\\d+\\.\\d+\\.\\d+$",
+            "title": "Version Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform",
+          "channel",
+          "version_code",
+          "version_name",
+          "file_size",
+          "sha256",
+          "published_at",
+          "release_notes",
+          "download_path"
+        ],
+        "title": "Release",
         "type": "object"
       },
       "Rename": {
@@ -3887,6 +4059,58 @@
         "title": "WishRef",
         "type": "object"
       },
+      "Writing": {
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "stars": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stars"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "topic",
+          "author",
+          "mine",
+          "body",
+          "stars"
+        ],
+        "title": "Writing",
+        "type": "object"
+      },
       "app__main__Issue": {
         "properties": {
           "code": {
@@ -3943,6 +4167,55 @@
         "title": "Issue",
         "type": "object"
       },
+      "app__modules__recipes__legacy__History": {
+        "properties": {
+          "date_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Text"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "raw": {
+            "title": "Raw",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "version",
+          "date_text",
+          "kind",
+          "raw"
+        ],
+        "title": "History",
+        "type": "object"
+      },
       "app__modules__recipes__parser__Issue": {
         "properties": {
           "code": {
@@ -3996,6 +4269,22 @@
           "message"
         ],
         "title": "Issue",
+        "type": "object"
+      },
+      "app__modules__updates__History": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Release"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "History",
         "type": "object"
       }
     }
@@ -4340,6 +4629,100 @@
           }
         },
         "summary": "Reset Link"
+      }
+    },
+    "/api/v1/app-updates/android/latest": {
+      "get": {
+        "operationId": "latest_api_v1_app_updates_android_latest_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Release"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Latest"
+      }
+    },
+    "/api/v1/app-updates/android/releases": {
+      "get": {
+        "operationId": "history_api_v1_app_updates_android_releases_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__modules__updates__History"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "History"
+      }
+    },
+    "/api/v1/app-updates/android/{build}/download": {
+      "get": {
+        "operationId": "download_api_v1_app_updates_android__build__download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "build",
+            "required": true,
+            "schema": {
+              "title": "Build",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "206": {
+            "description": "Partial APK"
+          },
+          "416": {
+            "description": "Invalid range"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Download"
       }
     },
     "/api/v1/bootstrap": {
@@ -5521,6 +5904,91 @@
         "summary": "Journal"
       }
     },
+    "/api/v1/journal/backfill": {
+      "post": {
+        "operationId": "backfill_api_v1_journal_backfill_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Backfill"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Meal"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Backfill"
+      }
+    },
+    "/api/v1/journal/stats/summary": {
+      "get": {
+        "operationId": "summary_api_v1_journal_stats_summary_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "year",
+                "month"
+              ],
+              "title": "Period",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Summary Api V1 Journal Stats Summary Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Summary"
+      }
+    },
     "/api/v1/journal/{meal_id}": {
       "get": {
         "operationId": "journal_detail_api_v1_journal__meal_id__get",
@@ -5559,6 +6027,116 @@
           }
         },
         "summary": "Journal Detail"
+      }
+    },
+    "/api/v1/journal/{meal_id}/items/{item_id}/photos": {
+      "put": {
+        "operationId": "item_photos_api_v1_journal__meal_id__items__item_id__photos_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meal_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Meal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MealPhotos"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Item Photos"
+      }
+    },
+    "/api/v1/journal/{meal_id}/writing": {
+      "put": {
+        "operationId": "write_api_v1_journal__meal_id__writing_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meal_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Meal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Entry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Write"
       }
     },
     "/api/v1/me": {

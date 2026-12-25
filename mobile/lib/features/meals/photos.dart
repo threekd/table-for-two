@@ -40,12 +40,14 @@ class PhotoPicker extends StatefulWidget {
     required this.busy,
     this.pick = pickPhoto,
     this.savedPreview,
+    this.singleDish = false,
   });
   final MealTable table;
   final List<PendingPhoto> photos;
   final VoidCallback changed;
   final ValueChanged<bool> busy;
   final PickPhoto pick;
+  final bool singleDish;
   final Widget Function(String)? savedPreview;
   @override
   State<PhotoPicker> createState() => _PhotoPickerState();
@@ -71,7 +73,7 @@ class _PhotoPickerState extends State<PhotoPicker> {
         await widget.table.expired();
         return;
       }
-      warning = '合照上传失败，请重试或移除后继续';
+      warning = '照片上传失败，请重试或移除后继续';
     }
   }
 
@@ -87,7 +89,7 @@ class _PhotoPickerState extends State<PhotoPicker> {
       widget.changed();
       await upload(photo);
     } catch (e) {
-      warning = e is AccountError ? e.message : '未能获取合照，请检查权限或直接无图开饭';
+      warning = e is AccountError ? e.message : '未能获取照片，请检查权限';
     } finally {
       if (mounted) progress(false);
     }
@@ -109,7 +111,7 @@ class _PhotoPickerState extends State<PhotoPicker> {
           TextButton.icon(
             onPressed: working ? null : () => select(ImageSource.camera),
             icon: const Icon(Icons.camera_alt_outlined),
-            label: const Text('拍张合照（可选）'),
+            label: Text(widget.singleDish ? '拍成品照' : '拍张合照（可选）'),
           ),
           TextButton.icon(
             onPressed: working ? null : () => select(ImageSource.gallery),

@@ -23,7 +23,7 @@ class Journal {
   final RecipeRepository recipes;
   Future<Meal> detail(String id) async =>
       Meal((await table.api.request('journal/$id'))['meal']);
-  Future<({List<JournalCard> items, String? cursor})> page({
+  Future<({List<JournalCard> items, String? cursor, int? total})> page({
     String? start,
     String? end,
     String? dish,
@@ -41,9 +41,25 @@ class Journal {
     final result = await table.api.request(path);
     return (
       items: rows(result, 'items').map(JournalCard.new).toList(),
+      total: result["total"] as int?,
       cursor: result['next_cursor'] as String?,
     );
   }
+
+  Future<Memory> memory(String id) async =>
+      Memory(await table.api.request('journal/$id'));
+  Future<Json> stats(String period) =>
+      table.api.request('journal/stats/summary?period=$period');
+  Future<Memory> saveMemory(Meal meal, String path, Json data) async => Memory(
+    await table.api.request(
+      'journal/${meal.id}/$path',
+      method: 'PUT',
+      data: {'rev': meal.rev, ...data},
+    ),
+  );
+  Future<Meal> backfill(Json data) async => Meal(
+    await table.api.request('journal/backfill', method: 'POST', data: data),
+  );
 
   Future<Json> preview(Meal m, Json data) => table.api.request(
     'meals/${m.id}/corrections/preview',
@@ -232,7 +248,7 @@ class _DishChoiceState extends State<_DishChoice> {
               children: [
                 for (final d in dishes)
                   ListTile(
-                    leading: DishPicture(
+                    leading: DishPicture(name:d.name,
                       cover: d.cover,
                       cutout: d.cutout,
                       fetch: widget.journal.recipes.thumbnail,
@@ -255,4 +271,19 @@ class _DishChoiceState extends State<_DishChoice> {
       ),
     ),
   );
+}
+
+class Memory {
+  Memory(Json data)
+    : meal = Meal(data['meal']),
+      enabled = data.containsKey('writing'),
+      writing = List<Json>.from(data['writing'] ?? []),
+      pictures = data['pictures'] ?? {};
+  final Meal meal;
+  final bool enabled;
+  final List<Json> writing;
+  final Json pictures;
+  List<String> photos(String id) => List<String>.from(pictures[id] ?? []);
+  Iterable<Json> notes(String topic, [String? id]) =>
+      writing.where((e) => e['topic'] == topic && e['item_id'] == id);
 }

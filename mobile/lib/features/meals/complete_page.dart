@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../design/recipe_style.dart';
+import '../../design/feedback.dart';
+import '../../design/dish_picture.dart';
 import '../account/account_api.dart';
 import '../menu/favorites.dart';
 import '../menu/menu_page.dart';
@@ -244,6 +246,7 @@ class _CompletePageState extends State<CompletePage> {
       }
       if (!mounted) return;
       closing = true;
+      feedbackNote(context, '开饭啦，已记入食记', face: 3);
       Navigator.pop(context);
     } catch (e) {
       if (!mounted) return;
@@ -262,6 +265,7 @@ class _CompletePageState extends State<CompletePage> {
 
   Widget itemRow(ActualDish item, int index) {
     final style = RecipeStyle.of(context);
+    final dish = list.meal.byDish(item.id);
     return Ink(
       key: keys.putIfAbsent(item.id, GlobalKey.new),
       decoration: BoxDecoration(
@@ -276,7 +280,21 @@ class _CompletePageState extends State<CompletePage> {
             child: CheckboxListTile(
               contentPadding: EdgeInsets.zero,
               controlAffinity: ListTileControlAffinity.leading,
-              title: Text(item.name),
+              title: Row(
+                children: [
+                  if (dish != null &&
+                      (dish.cover != null || dish.cutout != null) &&
+                      MediaQuery.sizeOf(context).width >= 360)
+                    DishPicture(
+                      name: dish.name,
+                      width: 46,
+                      cover: dish.cover,
+                      cutout: dish.cutout,
+                      fetch: widget.favorites.repository.thumbnail,
+                    ),
+                  Expanded(child: Text(item.name)),
+                ],
+              ),
               value: item.selected,
               subtitle: Text(
                 [
@@ -405,6 +423,8 @@ class _CompletePageState extends State<CompletePage> {
                                   icon: const Icon(Icons.add),
                                   label: const Text('补一道菜'),
                                 ),
+                                const PaperRule(),
+                                const PaperTitle('给这顿饭留张合照'),
                                 PhotoPicker(
                                   table: table,
                                   photos: photos,

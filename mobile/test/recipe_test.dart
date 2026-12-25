@@ -25,7 +25,7 @@ void main() {
       ),
     );
     expect(find.text('洋葱炒鸡蛋'), findsOneWidget);
-    expect(find.text('生抽 15ml'), findsOneWidget);
+    expect(find.text('生抽 15ml'), findsNWidgets(2));
     await tester.tap(find.text('食材清单'));
     await tester.pumpAndSettle();
     expect(find.text('调料'), findsNothing);
@@ -36,6 +36,31 @@ void main() {
     );
     expect(find.text('生抽 15ml', findRichText: true), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+  testWidgets('lookup and jump to bookmarked step', (t) async {
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: RecipeView(dish: dish(true))),
+      ),
+    );
+    await t.tap(find.text('食材用量'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('食材用量 ·'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    await t.tap(find.text('目录'));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(
+      find.textContaining('  调味'),
+      100,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('  调味'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('标记第4步'));
+    await t.pumpAndSettle();
+    expect(find.text('第4步'), findsOneWidget);
   });
   testWidgets('title only', (tester) async {
     await tester.pumpWidget(

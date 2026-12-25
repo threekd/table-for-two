@@ -1,23 +1,40 @@
-"""Read-only views of completed meals, with the original meal and item IDs."""
+"""Family views of completed meals, with the original meal and item IDs."""
 
-from typing import Annotated
+from collections import Counter, defaultdict
+from typing import Annotated, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.db.database import transaction
-from app.db.schema_001 import media
-from app.db.schema_004 import meal_items, meal_photos, meals
+from app.db.schema_001 import media, users
+from app.db.schema_004 import meal_items, meal_photos, meals, wishes
+from app.db.schema_006 import entries, pictures
 from app.modules.catalog.taxonomy import Id
+from app.modules.identity.models import Input
 from app.modules.identity.routes import check_session
-from app.modules.identity.security import Problem, digest, iso
+from app.modules.identity.security import Problem, digest, iso, now
 from app.modules.media.models import Media, info
+from app.modules.media.routes import bind_images, detach
 
-from .models import Day, Kind, Meal
-from .read import contents, detail, paginate
+from .completion import checked_ids, replace_photos, save_items, selection, update_meal
+from .completion import completed as require_done
+from .models import ActualItem, Day, Kind, Meal, MealPhotos
+from .read import contents, detail, paginate, today
+from .routes import check_day
 
 router = APIRouter(prefix="/journal")
+
+
+class Writing(BaseModel):
+    item_id: str | None
+    topic: str
+    author: str
+    mine: bool
+    body: str
+    stars: int | None
 
 
 class JournalDish(BaseModel):
@@ -26,6 +43,8 @@ class JournalDish(BaseModel):
     name: str
     cover: Media | None
     cutout: Media | None
+    photos: list[str] = []
+    writing: list[Writing] = []
 
 
 class JournalCard(BaseModel):
@@ -40,11 +59,14 @@ class JournalCard(BaseModel):
 
 
 class JournalPage(BaseModel):
+    total: int
     items: list[JournalCard]
     next_cursor: str | None
 
 
 class JournalDetail(BaseModel):
+    writing: list[Writing]
+    pictures: dict[str, list[str]]
     meal: Meal
 
 
@@ -97,7 +119,11 @@ def journal(
                 .where(p.meal_id.in_([r.id for r in rows]), p.position == 0)
             )
         }
+        texts, images = extras(db, user.id, [r.id for r in rows], dish_id)
+        from sqlalchemy import func
+
         return JournalPage(
+            total=db.scalar(select(func.count()).select_from(completed().subquery())),
             next_cursor=next_cursor,
             items=[
                 JournalCard(
@@ -115,6 +141,8 @@ def journal(
                             name=i.name,
                             cover=i.cover,
                             cutout=i.cutout,
+                            photos=images[i.id],
+                            writing=texts[i.id],
                         )
                         for i in items[r.id]
                     ],
@@ -127,7 +155,237 @@ def journal(
 @router.get("/{meal_id}")
 def journal_detail(request: Request, meal_id: Id) -> JournalDetail:
     with transaction(request.app.state.engine) as db:
-        check_session(request, db)
+        user, _, _ = check_session(request, db)
         if db.execute(completed().where(meals.c.id == int(meal_id))).first() is None:
             raise Problem(404, "not_found", "找不到这顿饭的食记")
-        return JournalDetail(meal=detail(db, int(meal_id)))
+        return full(db, user.id, int(meal_id))
+
+
+def extras(db, user, ids, dish=None):
+    notes = defaultdict(list)
+    photos = defaultdict(list)
+    actual = select(meal_items.c.id).where(
+        meal_items.c.meal_id.in_(ids), meal_items.c.is_actual == 1
+    )
+    for r in db.execute(
+        select(pictures)
+        .where(pictures.c.item_id.in_(actual))
+        .order_by(pictures.c.position)
+    ):
+        photos[str(r.item_id)].append(str(r.media_id))
+    if dish is not None:
+        query = (
+            select(entries, users.c.nickname)
+            .join(users, users.c.id == entries.c.author_id)
+            .where(entries.c.meal_id.in_(ids))
+        )
+        if dish:
+            query = query.where(
+                entries.c.item_id.in_(actual.where(meal_items.c.dish_id == int(dish)))
+            )
+        else:
+            query = query.where(
+                entries.c.item_id.is_(None) | entries.c.item_id.in_(actual)
+            )
+        for r in db.execute(query.order_by(entries.c.id)):
+            key = str(r.item_id) if r.item_id else None
+            notes[key].append(
+                Writing(
+                    item_id=key,
+                    topic=r.topic,
+                    author=r.nickname,
+                    mine=user == r.author_id,
+                    body=r.body,
+                    stars=r.stars,
+                )
+            )
+    return notes, photos
+
+
+def full(db, user, identifier):
+    notes, photos = extras(db, user, [identifier], "")
+    return JournalDetail(
+        meal=detail(db, identifier),
+        writing=[v for group in notes.values() for v in group],
+        pictures=photos,
+    )
+
+
+class Entry(Input):
+    rev: int
+    topic: Literal["diary", "rating", "lesson"]
+    item_id: Id | None = None
+    body: str = Field(max_length=2000)
+    stars: int | None = Field(None, ge=1, le=5)
+
+
+def check_item(db, row, item):
+    if not db.scalar(
+        select(meal_items.c.id).where(
+            meal_items.c.id == int(item),
+            meal_items.c.meal_id == row.id,
+            meal_items.c.is_actual == 1,
+        )
+    ):
+        raise Problem(404, "not_found", "本餐没有这道实做菜")
+
+
+@router.put("/{meal_id}/writing")
+def write(request: Request, meal_id: Id, data: Entry) -> JournalDetail:
+    if (data.topic == "diary") != (data.item_id is None) or (
+        data.topic == "rating"
+    ) != (data.stars is not None):
+        raise Problem(422, "validation_failed", "请核对记录类型和星级")
+    with transaction(request.app.state.engine, write=True) as db:
+        user, _, _ = check_session(request, db)
+        row = require_done(db, meal_id, data.rev)
+        if data.item_id:
+            check_item(db, row, data.item_id)
+        stamp = now()
+        key = {
+            "meal_id": row.id,
+            "author_id": user.id,
+            "item_id": int(data.item_id) if data.item_id else None,
+            "topic": data.topic,
+        }
+        match = entries.delete().filter_by(**key)
+        if not data.body.strip() and data.stars is None:
+            db.execute(match)
+        else:
+            fields = {
+                "updated_at": stamp,
+                "stars": data.stars,
+                "body": data.body.strip(),
+            }
+            if not db.execute(
+                entries.update().filter_by(**key).values(**fields)
+            ).rowcount:
+                db.execute(entries.insert().values(**key, **fields, created_at=stamp))
+        update_meal(db, row, user.id, stamp)
+        return full(db, user.id, row.id)
+
+
+@router.put("/{meal_id}/items/{item_id}/photos")
+def item_photos(
+    request: Request, meal_id: Id, item_id: Id, data: MealPhotos
+) -> JournalDetail:
+    with transaction(request.app.state.engine, write=True) as db:
+        user, _, _ = check_session(request, db)
+        row = require_done(db, meal_id, data.rev)
+        check_item(db, row, item_id)
+        stamp = now()
+        target = pictures.c.item_id == int(item_id)
+        old = {
+            r.media_id: r.created_at for r in db.execute(select(pictures).where(target))
+        }
+        ids = list(map(int, data.photo_ids))
+        keep = checked_ids(ids, "photo_ids")
+        bind_images(db, request.app.state.settings, user.id, ids, stamp, previous=old)
+        db.execute(pictures.delete().where(target))
+        for index, i in enumerate(ids):
+            db.execute(
+                pictures.insert().values(
+                    item_id=int(item_id),
+                    media_id=i,
+                    position=index,
+                    created_at=old.get(i, stamp),
+                    updated_at=stamp,
+                )
+            )
+        detach(db, old.keys() - keep, stamp)
+        update_meal(db, row, user.id, stamp)
+        return full(db, user.id, row.id)
+
+
+class Backfill(Input):
+    key: str
+    meal_date: Day
+    kind: Kind
+    actual_items: list[ActualItem]
+    photo_ids: list[Id]
+
+
+@router.post("/backfill")
+def backfill(request: Request, data: Backfill) -> Meal:
+    try:
+        key = UUID(data.key)
+        if key.version != 4:
+            raise ValueError
+    except ValueError:
+        raise Problem(422, "validation_failed", "无效的补记键") from None
+    with transaction(request.app.state.engine, write=True) as db:
+        user, _, _ = check_session(request, db)
+        check_day(data.meal_date, today(db))
+        fingerprint = digest("backfill:" + data.model_dump_json())
+        prior = db.execute(
+            select(meals).where(
+                meals.c.created_by == user.id, meals.c.request_key == str(key)
+            )
+        ).first()
+        if prior:
+            if prior.request_digest != fingerprint:
+                raise Problem(409, "request_key_reused", "已保存其他内容，请刷新食记")
+            return detail(db, prior.id)
+        stamp = now()
+        row = db.execute(
+            meals.insert()
+            .values(
+                meal_date=data.meal_date,
+                kind=data.kind,
+                status="completed",
+                completed_at=stamp,
+                created_by=user.id,
+                updated_by=user.id,
+                created_at=stamp,
+                updated_at=stamp,
+                request_key=str(key),
+                request_digest=fingerprint,
+            )
+            .returning(*meals.c)
+        ).first()
+        current, available = selection(db, row, data, correcting=True)
+        save_items(db, row, data, current, available, user.id, stamp)
+        replace_photos(db, request.app.state.settings, row, data, user.id, stamp)
+        return detail(db, row.id)
+
+
+@router.get("/stats/summary")
+def summary(request: Request, period: Literal["all", "year", "month"] = "all") -> dict:
+    with transaction(request.app.state.engine) as db:
+        check_session(request, db)
+        current = today(db)
+        prefix = current[: {"all": 0, "year": 4, "month": 7}[period]]
+        days = [
+            r.meal_date
+            for r in db.execute(completed().where(meals.c.meal_date.startswith(prefix)))
+        ]
+        counts = Counter()
+        names = {}
+        for i in db.execute(
+            select(meal_items)
+            .join(meals, meals.c.id == meal_items.c.meal_id)
+            .where(
+                meals.c.meal_date.startswith(prefix),
+                meal_items.c.is_actual == 1,
+                meals.c.status == "completed",
+            )
+            .order_by(meals.c.meal_date)
+        ):
+            counts[i.dish_id] += 1
+            names[i.dish_id] = i.dish_name_snapshot
+        fulfilled = db.scalars(
+            select(wishes.c.id).where(
+                wishes.c.state == "fulfilled",
+                wishes.c.fulfilled_date.startswith(prefix),
+            )
+        ).all()
+        return {
+            "total": len(days),
+            "first": min(days, default=None),
+            "days": Counter(days),
+            "wishes": len(fulfilled),
+            "ranking": [
+                {"id": str(k), "name": names[k], "count": v}
+                for k, v in counts.most_common()
+            ],
+        }

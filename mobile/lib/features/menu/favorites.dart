@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../account/account_api.dart';
+import '../../design/recipe_style.dart';
 import '../recipes/recipes.dart';
 
 /// Lives for one signed-in session. Older page reads cannot undo a later write.
@@ -40,6 +41,7 @@ class Favorites extends ChangeNotifier {
     final id = dish.id;
     final current = value(dish);
     if (_closed || current == null || !_saving.add(id)) return;
+    _values[id] = !current;
     notifyListeners();
     try {
       bool? result;
@@ -60,6 +62,7 @@ class Favorites extends ChangeNotifier {
       }
     } catch (e) {
       if (_closed) return;
+      _values[id] = current;
       if (e is AccountError && e.status == 401) {
         await expired();
       } else if (context.mounted) {
@@ -100,21 +103,27 @@ class FavoriteButton extends StatelessWidget {
         onPressed: store._saving.contains(dish.id)
             ? null
             : () => store.change(context, dish),
-        icon: DecoratedBox(
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surface.withValues(alpha: .94),
-            shape: BoxShape.circle,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(5),
-            child: Icon(
-              saved ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-              size: 21,
-              color: saved
-                  ? const Color(0xffc43848)
-                  : Theme.of(context).colorScheme.onSurface,
+        icon: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 220),
+          transitionBuilder: (child, animation) => ScaleTransition(
+            scale: Tween<double>(begin: .85, end: 1).animate(
+              CurvedAnimation(parent: animation, curve: Curves.easeOutBack),
             ),
+            child: child,
           ),
+          child: saved
+              ? const Icon(
+                  Icons.favorite_rounded,
+                  key: ValueKey(true),
+                  size: 28,
+                  color: Color(0xffdf4738),
+                )
+              : const PenIcon(
+                  'heart',
+                  Icons.favorite_border,
+                  key: ValueKey(false),
+                  size: 27,
+                ),
         ),
       );
     },

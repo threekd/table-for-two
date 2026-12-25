@@ -136,7 +136,7 @@ void main() {
       await tap(find.byType(Checkbox).first);
       await tap(find.text('备菜'));
       expect(find.byType(Checkbox), findsNothing);
-      final list = find.byType(ListView);
+      final list = find.byType(SingleChildScrollView).first;
       await tester.drag(list, const Offset(0, -325));
       await tester.pumpAndSettle();
       final before = tester.getTopLeft(find.text('调味')).dy;
@@ -212,11 +212,11 @@ void main() {
       await tester.tap(find.text('食材清单'));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.text('调味'),
+        find.text('调味').first,
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('生抽 15ml', findRichText: true), findsOneWidget);
+      expect(find.text('生抽 15ml', findRichText: true), findsNWidgets(10));
       expect(tester.takeException(), isNull);
     },
   );

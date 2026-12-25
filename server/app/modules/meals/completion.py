@@ -5,12 +5,13 @@ from collections import OrderedDict, defaultdict
 from threading import Lock
 
 from fastapi import APIRouter, Request, Response
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.db.database import transaction
 from app.db.schema_001 import household
 from app.db.schema_002 import dishes
 from app.db.schema_004 import meal_items, meal_photos, meals, wishes
+from app.db.schema_006 import entries, pictures
 from app.modules.catalog.taxonomy import Id
 from app.modules.identity.routes import check_session
 from app.modules.identity.security import Problem, digest, iso, now, secret
@@ -238,6 +239,12 @@ def impact(db, row, data, user, current, available):
         AffectedItem(
             item_id=str(i.id),
             name=i.dish_name_snapshot,
+            records=sum(
+                db.scalar(
+                    select(func.count()).select_from(t).where(t.c.item_id == i.id)
+                )
+                for t in (entries, pictures)
+            ),
             wish_count=len(linked[i.id]),
             wishes=linked[i.id],
         )

@@ -101,10 +101,19 @@ test("create, join, reload, reject reuse and sign in again", async ({
   await other.goto(link);
   await expect(other.getByRole("alert")).toContainText("失效");
   await other.getByText("返回登录").click();
+  await other.goto("about:blank");
+  await other.goto("/#download");
   await other.getByLabel("用户名").fill("bob");
   await other.getByLabel("密码", { exact: true }).fill(password);
   await other.getByRole("button", { name: "登录" }).click();
   await expect(other.getByLabel("账号菜单")).toContainText("bob");
+  await expect(other.getByLabel("下载 App")).toContainText("在线更新");
+  const download = other.waitForEvent("download");
+  await other.getByText(/下载 APK/).click();
+  expect((await download).suggestedFilename()).toBe(
+    "Table-for-Two-0.2.2-20.apk",
+  );
+  await other.getByLabel("关闭下载").click();
   await page.reload();
   await expect(page.getByLabel("账号菜单")).toContainText("alice");
   const fs = await import("node:fs");
