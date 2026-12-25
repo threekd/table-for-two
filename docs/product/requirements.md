@@ -140,7 +140,7 @@ Web 管理界面采用暖色侧栏、双饭碗标志、简洁表格和无衬线�
 
 ## 交付顺序
 
-沿用电脑与 USB 调试，VPS 部署暂缓。旧技术文档曾把食记与许愿分别安排在 v0.4、v0.5，下面按最新产品讨论调整，具体分批顺序待设计。
+沿用电脑与 USB 调试，已选择[现有 VPS 与自动化部署](../architecture/vps-operations.md)，[第 18 批](../development/install-18.md)按新建家庭、只迁菜谱实施并已验收。[第 19 批](../development/maintenance-19.md)已验收。[第 20 批](../development/upgrade-20.md)已验收。[第 21 批](../development/deployment-21.md)已在真实 VPS 上线，首部 Android 手机已通过登录、菜单和菜谱验收。v0.2 的实现顺序见[分批计划](../architecture/development-plan-v0.2.md)。
 
 | 版本 | 可验证的成果 |
 | --- | --- |

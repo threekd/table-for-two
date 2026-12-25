@@ -1,0 +1,10 @@
+[Unit]
+Description=Table for Two scheduled sync
+
+[Timer]
+OnCalendar=*-*-* *:35:00 Asia/Shanghai
+Persistent=true
+Unit=tft@sync.service
+
+[Install]
+WantedBy=timers.target

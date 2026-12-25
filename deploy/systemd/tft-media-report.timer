@@ -1,0 +1,10 @@
+[Unit]
+Description=Table for Two scheduled media-report
+
+[Timer]
+OnCalendar=*-*-01 05:12:00 Asia/Shanghai
+Persistent=true
+Unit=tft@media-report.service
+
+[Install]
+WantedBy=timers.target

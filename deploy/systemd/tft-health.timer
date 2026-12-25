@@ -1,0 +1,10 @@
+[Unit]
+Description=Table for Two scheduled health
+
+[Timer]
+OnCalendar=*-*-* *:00/5:00 Asia/Shanghai
+Persistent=true
+Unit=tft@health.service
+
+[Install]
+WantedBy=timers.target

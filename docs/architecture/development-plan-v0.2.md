@@ -1,6 +1,6 @@
 # v0.2 分批开发与验收计划
 
-**已通过审阅**　接续 [v0.1 的 01～08 批](development-plan.md)，用第 09～17 批完成从点菜到食记的双人流程。[第 09 批](../development/upgrade-09.md)已验收，[第 10 批](../development/menu-10.md)已验收。[第 11 批共享餐桌、提交清单与并发修改](../development/table-11.md)已验收。[第 12 批开饭核对、合照与更正接口](../development/completion-12.md)已验收。[第 13 批本餐菜谱与做饭查阅](../development/cooking-13.md)已验收。[第 14 批食记与事后更正](../development/journal-14.md)已验收。[第 15 批愿望与整条流程](../development/wishes-15.md)已验收。[第 16 批双端、断线和兼容性验证](../development/recovery-16.md)已验收。[第 17 批本地候选包与恢复演练](../development/release-17.md)待验收。沿用[本地电脑与 Android USB 调试环境](../development/local.md)，VPS 部署继续暂缓。
+**已通过审阅**　接续 [v0.1 的 01～08 批](development-plan.md)，用第 09～17 批完成从点菜到食记的双人流程。[第 09 批](../development/upgrade-09.md)已验收，[第 10 批](../development/menu-10.md)已验收。[第 11 批共享餐桌、提交清单与并发修改](../development/table-11.md)已验收。[第 12 批开饭核对、合照与更正接口](../development/completion-12.md)已验收。[第 13 批本餐菜谱与做饭查阅](../development/cooking-13.md)已验收。[第 14 批食记与事后更正](../development/journal-14.md)已验收。[第 15 批愿望与整条流程](../development/wishes-15.md)已验收。[第 16 批双端、断线和兼容性验证](../development/recovery-16.md)已验收。[第 17 批本地候选包与恢复演练](../development/release-17.md)待验收。沿用[本地电脑与 Android USB 调试环境](../development/local.md)，实际部署暂缓。后续选定现有 VPS 与自动化部署，详见[部署与维护设计](vps-operations.md)、[第 18 批安装](../development/install-18.md)与[第 19 批维护](../development/maintenance-19.md)。
 
 ## 1. 交付顺序
 

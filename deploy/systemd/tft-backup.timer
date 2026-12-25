@@ -1,0 +1,10 @@
+[Unit]
+Description=Table for Two scheduled backup
+
+[Timer]
+OnCalendar=*-*-* 04:00:00 Asia/Shanghai
+Persistent=true
+Unit=tft@backup.service
+
+[Install]
+WantedBy=timers.target

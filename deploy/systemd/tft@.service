@@ -1,0 +1,12 @@
+[Unit]
+Description=Table for Two %i
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+UMask=0077
+WorkingDirectory=/opt/table-for-two
+ExecStart=/usr/bin/python3 /opt/table-for-two/tft.pyz %i
+TimeoutStartSec=3h
+Nice=10

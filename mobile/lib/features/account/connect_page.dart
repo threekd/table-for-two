@@ -23,7 +23,11 @@ class ConnectPage extends ConsumerStatefulWidget {
 
 class _ConnectPageState extends ConsumerState<ConnectPage> {
   late final address = TextEditingController(
-    text: widget.initialAddress ?? (kDebugMode ? 'http://127.0.0.1:8000' : ''),
+    text:
+        widget.initialAddress ??
+        (kDebugMode
+            ? 'http://127.0.0.1:8000'
+            : const String.fromEnvironment('TFT_SERVER_URL')),
   );
   ConnectionStatus? status;
   String? error;
