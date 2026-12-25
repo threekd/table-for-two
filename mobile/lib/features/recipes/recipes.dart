@@ -16,7 +16,7 @@ class Dish {
   final Json? content;
   final String? source;
   final int rev, bodyRev;
-  final String? cover, cutout, category, flavor, summary;
+  final String? cover, cutout, category, summary;
   final List<String> tags;
   Dish(Json data)
     : id = data['id'],
@@ -24,9 +24,12 @@ class Dish {
       cover = data['cover']?['id'],
       cutout = data['cutout']?['id'],
       category = data['category']?['name'],
-      flavor = data['flavor'],
       summary = data['summary'],
-      tags = [for (final t in data['tags'] ?? []) t['name'] as String],
+      tags = <String>{
+        for (final t in data['tags'] ?? []) t['name'] as String,
+        if (data['flavor'] case final String value when value.trim().isNotEmpty)
+          value.trim(),
+      }.toList(),
       bodyRev = data['recipe']?['body_rev'] ?? 0,
       name = data['name'],
       rev = data['rev'],

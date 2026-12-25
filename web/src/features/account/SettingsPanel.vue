@@ -1,426 +1,434 @@
 <script setup lang="ts">
-import { ref } from "vue";
-import { request, type Profile, type Issued } from "./api";
-
-type Member = Profile["member"];
-type Grant = {
-  id: string;
-  status: "active" | "revoked" | "expired" | "used";
-  expires_at: string;
-};
-type Page<T> = { items: T[]; next_cursor: string | null };
-const props = defineProps<{ profile: Profile }>();
-const emit = defineEmits<{
-  updated: [Profile];
-  changed: [];
-  revoked: [string];
-}>();
-const box = ref<HTMLDialogElement>(),
-  tab = ref("个人资料"),
+import { ref, computed, onMounted } from "vue";
+import {
+  X,
+  UserRound,
+  House,
+  Users,
+  ShieldCheck,
+  Info,
+  Lock,
+  Copy,
+  Eye,
+  EyeOff,
+} from "@lucide/vue";
+import { version } from "../../../package.json";
+import { request, ApiError, type Profile } from "./api";
+import Bowls from "../../BrandBowls.vue";
+import Avatar from "./MemberAvatar.vue";
+import AvatarField from "./AvatarField.vue";
+import ZoneField from "./ZoneField.vue";
+import MembersPanel from "./MembersPanel.vue";
+import AccountDialog from "./AccountDialog.vue";
+const p = defineProps<{ profile: Profile; initial: string }>();
+const emit = defineEmits<{ updated: [Profile]; changed: []; close: [] }>();
+const admin = p.profile.member.is_admin;
+const tabs = [
+  { id: "个人资料", label: "个人资料", icon: UserRound, heading: "个人设置" },
+  { id: "账号安全", label: "账号安全", icon: ShieldCheck },
+  {
+    id: "餐桌",
+    label: admin ? "餐桌设置" : "餐桌信息",
+    icon: House,
+    heading: admin ? "家庭管理" : "我的家庭",
+  },
+  { id: "家庭成员", label: "家庭成员", icon: Users },
+  { id: "关于", label: "关于", icon: Info },
+];
+const person = p.profile.member,
+  family = p.profile.household;
+const root = ref<HTMLDialogElement>(),
+  tab = ref(p.initial),
+  pending = ref<string>(),
   busy = ref(false),
+  notice = ref(""),
   error = ref(""),
-  note = ref("");
-const nickname = ref(""),
-  avatar = ref<string | null>(null),
-  name = ref(""),
-  zone = ref(""),
-  current = ref(""),
-  password = ref("");
-const people = ref<Member[]>([]),
-  invites = ref<Grant[]>([]),
-  membersNext = ref<string | null>(),
-  inviteNext = ref<string | null>();
-const link = ref(""),
-  recipient = ref(""),
-  until = ref("");
-const labels = {
-  active: "有效",
-  used: "已加入",
-  expired: "已过期",
-  revoked: "已撤销",
-};
-function clear() {
-  current.value =
-    password.value =
-    link.value =
-    recipient.value =
-    error.value =
-    note.value =
-      "";
-}
-function fill(p: Profile) {
-  nickname.value = p.member.nickname;
-  avatar.value = p.member.avatar?.id ?? null;
-  name.value = p.household.name;
-  zone.value = p.household.timezone;
+  conflict = ref(false);
+const nickname = ref(person.nickname),
+  photo = ref(person.avatar?.id ?? null),
+  name = ref(family.name),
+  zone = ref(family.timezone);
+const pw = ref(["", "", ""]),
+  visible = ref([false, false, false]),
+  total = ref<number>(),
+  about = ref<{ release: string; api: string }>();
+const mismatch = computed(() => !!pw.value[2] && pw.value[1] !== pw.value[2]);
+const dirty = computed(() =>
+  tab.value === "个人资料"
+    ? nickname.value !== p.profile.member.nickname ||
+      photo.value !== (p.profile.member.avatar?.id ?? null)
+    : tab.value === "账号安全"
+      ? pw.value.some(Boolean)
+      : tab.value === "餐桌" &&
+        admin &&
+        (name.value !== p.profile.household.name ||
+          zone.value !== p.profile.household.timezone),
+);
+const canSave = computed(
+  () =>
+    dirty.value &&
+    !busy.value &&
+    !conflict.value &&
+    (tab.value === "个人资料"
+      ? !!nickname.value.trim()
+      : tab.value === "餐桌"
+        ? !!name.value.trim()
+        : pw.value[0] &&
+          pw.value[1].length >= 12 &&
+          !mismatch.value &&
+          pw.value[2]),
+);
+function fill(data: Profile) {
+  nickname.value = data.member.nickname;
+  photo.value = data.member.avatar?.id ?? null;
+  name.value = data.household.name;
+  zone.value = data.household.timezone;
+  pw.value = ["", "", ""];
+  visible.value = [false, false, false];
+  notice.value = error.value = "";
+  conflict.value = false;
 }
 async function run(fn: () => Promise<void>) {
   if (busy.value) return;
   busy.value = true;
-  error.value = note.value = "";
+  error.value = notice.value = "";
   try {
     await fn();
   } catch (e) {
-    error.value = e instanceof Error ? e.message : "请重试";
+    error.value = (e as Error).message;
+    conflict.value = e instanceof ApiError && e.status === 409;
   } finally {
     busy.value = false;
   }
 }
-function write<T>(path: string, body?: object, method = "POST") {
-  return request<T>(path, method, body, props.profile.csrf_token);
-}
-async function load(kind: "members" | "invitations", cursor?: string | null) {
-  const path =
-    "admin/" + kind + (cursor ? "?cursor=" + encodeURIComponent(cursor) : "");
-  if (kind === "members") {
-    const r = await request<Page<Member>>(path);
-    people.value = cursor ? people.value.concat(r.items) : r.items;
-    membersNext.value = r.next_cursor;
-  } else {
-    const r = await request<Page<Grant>>(path);
-    invites.value = cursor ? invites.value.concat(r.items) : r.items;
-    inviteNext.value = r.next_cursor;
-  }
-}
-function select(t: string) {
-  clear();
-  tab.value = t;
-  fill(props.profile);
-  if (t === "家庭成员" || t === "邀请记录") {
-    const members = t === "家庭成员";
-    if (members) {
-      people.value = [];
-      membersNext.value = null;
-    } else {
-      invites.value = [];
-      inviteNext.value = null;
+function load(refresh = false) {
+  return run(async () => {
+    if (refresh) {
+      const data = await request<Profile>("me");
+      fill(data);
+      emit("updated", data);
     }
-    run(() => load(members ? "members" : "invitations"));
+    if (tab.value === "餐桌")
+      total.value = (
+        await request<{ total: number }>("household/members?limit=1")
+      ).total;
+    if (tab.value === "关于") about.value = await request("about");
+  });
+}
+function go(dest: string, discard = false) {
+  if (busy.value || dest === tab.value) return;
+  if (!discard && dirty.value) {
+    pending.value = dest;
+    return;
   }
-}
-function reload() {
-  run(async () => {
-    const p = await request<Profile>("me");
-    emit("updated", p);
-    fill(p);
-    note.value = "已重新加载";
-  });
-}
-function upload(e: Event) {
-  const input = e.target as HTMLInputElement;
-  const file = input.files?.[0];
-  if (!file) return;
-  const data = new FormData();
-  data.append("file", file);
-  input.value = "";
-  run(async () => {
-    avatar.value = (await write<{ id: string }>("media", data)).id;
-    note.value = "头像已预览，保存后生效";
-  });
+  pending.value = undefined;
+  if (!dest) {
+    emit("close");
+    return;
+  }
+  fill(p.profile);
+  tab.value = dest;
+  if (dest === "餐桌" || dest === "关于") load();
 }
 function save() {
+  if (!canSave.value) return;
   run(async () => {
-    const p = props.profile;
-    if (tab.value === "修改密码") {
-      await write("me/password", {
-        current_password: current.value,
-        new_password: password.value,
-      });
-      box.value?.close();
+    const token = p.profile.csrf_token;
+    if (tab.value === "账号安全") {
+      await request(
+        "me/password",
+        "POST",
+        { current_password: pw.value[0], new_password: pw.value[1] },
+        token,
+      );
       emit("changed");
       return;
     }
+    let updated: Profile;
     if (tab.value === "个人资料") {
-      const result = await write<Profile>(
+      updated = await request<Profile>(
         "me",
+        "PATCH",
         {
-          nickname: nickname.value,
-          avatar_id: avatar.value,
-          rev: p.member.rev,
+          rev: p.profile.member.rev,
+          nickname: nickname.value.trim(),
+          avatar_id: photo.value,
         },
-        "PATCH",
+        token,
       );
-      fill(result);
-      emit("updated", result);
     } else {
-      const household = await write<Profile["household"]>(
+      const household = await request<Profile["household"]>(
         "admin/household",
-        { name: name.value, timezone: zone.value, rev: p.household.rev },
         "PATCH",
+        {
+          rev: p.profile.household.rev,
+          name: name.value.trim(),
+          timezone: zone.value,
+        },
+        token,
       );
-      fill({ ...p, household });
-      emit("updated", { ...p, household });
+      updated = { ...p.profile, household };
     }
-    note.value = "已保存设置";
+    fill(updated);
+    emit("updated", updated);
+    notice.value = "已保存修改";
   });
 }
-function issue(m: Member) {
-  run(async () => {
-    link.value = "";
-    const r = await write<Issued>("admin/members/" + m.id + "/password-resets");
-    recipient.value = m.username;
-    until.value = new Date(r.grant.expires_at).toLocaleString();
-    link.value = location.origin + "/#reset=" + r.token;
-  });
+async function copy() {
+  try {
+    await navigator.clipboard.writeText(p.profile.household.server_url);
+    notice.value = "已复制服务器地址";
+  } catch {
+    error.value = "请选中地址手动复制";
+  }
 }
-function copyLink() {
-  run(async () => {
-    await navigator.clipboard.writeText(link.value);
-    note.value = "已复制链接";
-  });
-}
-function revoke(id: string) {
-  if (confirm("撤销后，该邀请链接和二维码将立即失效。确定撤销？"))
-    run(async () => {
-      await write("admin/invitations/" + id, undefined, "DELETE");
-      emit("revoked", id);
-      await load("invitations");
-      note.value = "已撤销邀请";
-    });
-}
+onMounted(() => {
+  root.value!.showModal();
+  load(true);
+});
 </script>
 <template>
-  <button
-    @click="
-      select('个人资料');
-      box?.showModal();
-    "
-  >
-    账号与设置
-  </button>
   <dialog
-    ref="box"
-    aria-label="账号与设置"
-    @close="clear"
-    @cancel="busy && $event.preventDefault()"
+    class="acct-panel"
+    ref="root"
+    aria-label="设置"
+    @cancel.prevent="go('')"
+    @dragover.prevent
+    @drop.prevent
   >
-    <div class="title">
-      <strong>{{ profile.household.name }}</strong><button
-        :disabled="busy"
-        @click="box?.close()"
-      >
-        关闭
+    <div class="acct-head">
+      <h2>设置</h2>
+      <button :disabled="busy" aria-label="关闭设置" @click="go('')">
+        <X />
       </button>
     </div>
-    <nav>
-      <button
-        v-for="t in [
-          '个人资料',
-          '修改密码',
-          ...(profile.member.is_admin
-            ? ['家庭设置', '家庭成员', '邀请记录']
-            : []),
-        ]"
-        :key="t"
-        :aria-pressed="tab === t"
-        :disabled="busy"
-        @click="select(t)"
-      >
-        {{ t }}
-      </button>
-    </nav>
-    <fieldset :disabled="busy">
-      <template v-if="tab === '家庭成员'">
-        <div v-if="link" class="grant">
-          <strong>仅发送给 {{ recipient }}</strong>
-          <p>单次使用，{{ until }} 前有效。关闭后无法再次查看。</p>
-          <input
-            readonly
-            aria-label="重置链接"
-            :value="link"
-            @focus="($event.target as HTMLInputElement).select()"
-          />
-          <button @click="copyLink">复制重置链接</button>
-        </div>
-        <div v-for="m in people" :key="m.id" class="line">
-          <span>{{ m.nickname }} · @{{ m.username }}</span
-          ><small v-if="m.is_admin">管理员 · 终端恢复</small
-          ><button v-else @click="issue(m)">生成重置链接</button>
-        </div>
-        <button
-          v-if="membersNext"
-          @click="run(() => load('members', membersNext))"
-        >
-          更多成员
-        </button>
-      </template>
-      <template v-else-if="tab === '邀请记录'">
-        <p v-if="!invites.length && !busy && !error">还没有邀请记录</p>
-        <div v-for="g in invites" :key="g.id" class="line">
-          <span
-            >#{{ g.id }} · {{ labels[g.status] }}<br /><small
-              >到期时间 {{ new Date(g.expires_at).toLocaleString() }}</small
-            ></span
-          ><button v-if="g.status === 'active'" @click="revoke(g.id)">
-            撤销邀请
+    <div class="acct-layout">
+      <nav class="acct-nav" aria-label="设置页面">
+        <template v-for="t in tabs" :key="t.id">
+          <small v-if="t.heading">{{ t.heading }}</small>
+          <button
+            :aria-pressed="tab === t.id"
+            :disabled="busy"
+            @click="go(t.id)"
+          >
+            <component :is="t.icon" />{{ t.label }}
+          </button>
+        </template>
+      </nav>
+      <div class="acct-main">
+        <div v-if="error" role="alert" class="acct-message">
+          {{ error }}
+          <button
+            v-if="conflict || !dirty"
+            :disabled="busy"
+            @click="load(true)"
+          >
+            {{ conflict ? "放弃本地修改并重新加载" : "重新加载" }}
           </button>
         </div>
-        <button
-          v-if="inviteNext"
-          @click="run(() => load('invitations', inviteNext))"
-        >
-          更多邀请
-        </button>
-      </template>
-      <form v-else @submit.prevent="save">
-        <template v-if="tab === '个人资料'">
-          <div class="portrait">
-            <img
-              v-if="avatar"
-              :src="'/api/v1/media/' + avatar + '/content'"
-              alt="头像"
-            /><b v-else>{{ profile.member.nickname.slice(0, 1) }}</b>
-            <label
-              >更换头像<input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                @change="upload" /></label
-            ><button v-if="avatar" type="button" @click="avatar = null">
-              移除头像
+        <MembersPanel
+          v-if="tab === '家庭成员'"
+          :profile="profile"
+          @busy="busy = $event"
+        />
+        <template v-else>
+          <form
+            class="acct-content"
+            id="acct-edit"
+            :key="tab"
+            @submit.prevent="save"
+            :inert="busy"
+          >
+            <template v-if="tab === '个人资料'">
+              <div class="acct-title">
+                <h2>个人资料</h2>
+                <p>管理你的头像和家庭中的显示名称。</p>
+              </div>
+              <AvatarField
+                :csrf="profile.csrf_token"
+                :id="profile.member.id"
+                v-model="photo"
+                :blocked="busy"
+                @busy="busy = $event"
+                @error="
+                  error = $event;
+                  notice = '';
+                "
+                @notice="notice = $event"
+              />
+              <label class="acct-row"
+                >昵称<input v-model="nickname" required maxlength="40"
+              /></label>
+              <div class="acct-row">
+                用户名
+                <div>
+                  <div class="acct-locked">
+                    {{ profile.member.username }}<Lock />
+                  </div>
+                  <small>用于登录，创建后不可修改。</small>
+                </div>
+              </div>
+              <div class="acct-row">
+                身份
+                <div>
+                  <span class="acct-badge" :class="{ gold: admin }">{{
+                    admin ? "管理员" : "家庭成员"
+                  }}</span>
+                </div>
+              </div>
+            </template>
+            <template v-else-if="tab === '账号安全'">
+              <div class="acct-title">
+                <h2>账号安全</h2>
+                <p>管理你的登录密码。</p>
+              </div>
+              <div class="acct-identity">
+                <Avatar
+                  :id="profile.member.id"
+                  :photo="profile.member.avatar?.id"
+                />
+                <div>
+                  <strong>{{ profile.member.nickname }}</strong><small
+                    >@{{ profile.member.username }}</small
+                  >
+                </div>
+              </div>
+              <input
+                hidden
+                autocomplete="username"
+                :value="profile.member.username"
+              />
+              <div
+                class="acct-row"
+                v-for="(label, i) in ['当前密码', '新密码', '确认新密码']"
+                :key="i"
+              >
+                <label :for="'pw-' + i">{{ label }}</label>
+                <div class="acct-password">
+                  <input
+                    :id="'pw-' + i"
+                    required
+                    :type="visible[i] ? 'text' : 'password'"
+                    v-model="pw[i]"
+                    :autocomplete="i ? 'new-password' : 'current-password'"
+                    :minlength="i ? 12 : 1"
+                    maxlength="128"
+                    :placeholder="i === 1 ? '至少 12 个字符' : ''"
+                  />
+                  <button
+                    type="button"
+                    :aria-label="(visible[i] ? '隐藏' : '显示') + label"
+                    @click="visible[i] = !visible[i]"
+                  >
+                    <EyeOff v-if="visible[i]" /><Eye v-else />
+                  </button>
+                  <small role="alert" v-if="i === 2 && mismatch"
+                    >两次输入的新密码不一致</small
+                  >
+                </div>
+              </div>
+              <p class="acct-info">
+                <Info />修改成功后，此账号的所有设备都需要重新登录。
+              </p>
+              <small v-if="admin"
+                >管理员忘记密码时，可通过服务器终端恢复。</small
+              >
+            </template>
+            <template v-else-if="tab === '餐桌'">
+              <div class="acct-title">
+                <h2>{{ admin ? "餐桌设置" : "餐桌信息" }}</h2>
+                <p>{{ admin ? "管理" : "查看" }}家庭成员共用的餐桌信息。</p>
+              </div>
+              <div class="acct-banner">
+                <Bowls />
+                <div>
+                  <strong>{{ name.trim() || "未命名餐桌" }}</strong><small
+                    v-if="total"
+                    >{{ total }} 位家庭成员</small
+                  >
+                </div>
+              </div>
+              <label class="acct-row"
+                >餐桌名称<input
+                  v-model="name"
+                  :readonly="!admin"
+                  required
+                  maxlength="100"
+              /></label>
+              <div class="acct-row">
+                家庭时区
+                <div>
+                  <ZoneField v-if="admin" v-model="zone" /><span v-else>{{
+                    zone
+                  }}</span>
+                  <small>{{
+                    zone === profile.household.timezone
+                      ? "用于判断今天的餐次及日期归属。"
+                      : "修改仅影响今后的日期判断，已有餐次和食记日期保持不变。"
+                  }}</small>
+                </div>
+              </div>
+              <div class="acct-row">
+                服务器地址
+                <div class="acct-locked">
+                  <input
+                    aria-label="服务器地址"
+                    readonly
+                    :value="profile.household.server_url"
+                    @focus="($event.target as HTMLInputElement).select()"
+                  /><button type="button" @click="copy"><Copy />复制</button>
+                </div>
+              </div>
+            </template>
+            <template v-else>
+              <div class="acct-title"><h2>关于</h2></div>
+              <div class="acct-brand">
+                <Bowls />
+                <h2>Table for Two</h2>
+                <small>{{ profile.household.name }}</small>
+              </div>
+              <div class="acct-row">
+                Web 管理端<span>{{ version }}</span>
+              </div>
+              <div class="acct-row">
+                服务端版本<span>{{ about?.release || "—" }}</span>
+              </div>
+              <div class="acct-row">
+                API 版本<span>{{ about?.api || "—" }}</span>
+              </div>
+              <div class="acct-row">
+                服务器地址<span>{{ profile.household.server_url }}</span>
+              </div>
+            </template>
+            <p role="status" v-if="notice">{{ notice }}</p>
+          </form>
+          <div
+            class="acct-actions"
+            v-if="tab !== '关于' && (tab !== '餐桌' || admin)"
+          >
+            <button class="bordered" :disabled="busy" @click="fill(profile)">
+              取消
+            </button>
+            <button class="accent" form="acct-edit" :disabled="!canSave">
+              {{ tab === "账号安全" ? "修改密码" : "保存修改" }}
             </button>
           </div>
-          <p>登录名 · {{ profile.member.username }}</p>
-          <label
-            >昵称<input v-model.trim="nickname" required maxlength="40"
-          /></label>
         </template>
-        <template v-else-if="tab === '修改密码'">
-          <p>保存后，所有设备都需要重新登录。</p>
-          <label
-            >当前密码<input
-              v-model="current"
-              type="password"
-              required
-              autocomplete="current-password"
-          /></label>
-          <label
-            >新密码<input
-              v-model="password"
-              type="password"
-              required
-              minlength="12"
-              maxlength="128"
-              placeholder="至少 12 个字符"
-              autocomplete="new-password"
-          /></label>
-        </template>
-        <template v-else>
-          <p>服务器 · {{ profile.household.server_url }}</p>
-          <label
-            >餐桌名称<input v-model.trim="name" required maxlength="100"
-          /></label>
-          <label
-            >家庭时区<input
-              v-model.trim="zone"
-              required
-              placeholder="Asia/Shanghai"
-          /></label>
-        </template>
-        <button class="save">
-          {{ tab === "修改密码" ? "修改并重新登录" : "保存设置" }}
-        </button>
-        <button v-if="tab !== '修改密码'" type="button" @click="reload">
-          重新加载
-        </button>
-      </form>
-    </fieldset>
-    <p v-if="busy" role="status">正在处理…</p>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <p v-if="note" role="status">{{ note }}</p>
+      </div>
+    </div>
+    <AccountDialog
+      v-if="pending !== undefined"
+      title="放弃未保存的修改？"
+      @close="pending = undefined"
+    >
+      当前页面的修改尚未保存。
+      <template #actions
+        ><button class="acct-danger" @click="go(pending!, true)">
+          放弃修改</button
+        ><button class="accent" @click="pending = undefined">
+          继续编辑
+        </button></template
+      >
+    </AccountDialog>
   </dialog>
 </template>
-<style scoped>
-dialog {
-  width: min(560px, 94vw);
-  max-height: 86dvh;
-  border: 1px solid var(--line);
-  border-radius: 20px;
-  padding: 24px;
-  text-align: left;
-  color: inherit;
-  box-shadow: 0 20px 80px #412d1a24;
-}
-dialog::backdrop {
-  background: #2a1e194d;
-}
-.title,
-.line,
-.portrait,
-nav {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.title,
-.line {
-  justify-content: space-between;
-}
-.title {
-  font-size: 20px;
-}
-nav {
-  margin: 20px 0;
-  gap: 3px;
-}
-dialog button[aria-pressed="true"],
-.grant {
-  color: #943b15;
-  background: #fff0e4;
-}
-fieldset {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-}
-.line {
-  padding: 14px 0;
-  border-bottom: 1px solid var(--line);
-}
-label {
-  display: block;
-  margin: 14px 0;
-  font-size: 14px;
-}
-input {
-  display: block;
-  width: 100%;
-  padding: 11px;
-  border: 1px solid #ddcfc3;
-  border-radius: 9px;
-  margin-top: 6px;
-  color: inherit;
-  font: inherit;
-}
-.portrait img,
-.portrait b {
-  width: 60px;
-  height: 60px;
-  border-radius: 50%;
-  object-fit: cover;
-  background: #fbebd9;
-  display: grid;
-  place-items: center;
-  font-size: 24px;
-}
-.portrait label {
-  flex: 1;
-  min-width: 150px;
-}
-.grant {
-  padding: 16px;
-  border-radius: 12px;
-}
-dialog .save {
-  background: var(--rust);
-  color: white;
-  padding: 11px 22px;
-}
-dialog p {
-  margin: 10px 0;
-}
-[role="alert"] {
-  color: #a22;
-}
-</style>

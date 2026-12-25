@@ -6,10 +6,11 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert
 
 from app.db.database import transaction
+from app.db.flavors import flavor_tag
 from app.db.schema_001 import media
 from app.db.schema_002 import categories, dish_tags, dishes, recipes, tags
 from app.db.schema_004 import dish_favorites
-from app.modules.catalog.taxonomy import Id, Revision, Taxon, taxon
+from app.modules.catalog.taxonomy import Id, Position, Revision, Taxon, taxon
 from app.modules.identity.models import Input
 from app.modules.identity.routes import check_session
 from app.modules.identity.security import Problem, digest, iso, key, now
@@ -65,6 +66,8 @@ class Summary(BaseModel):
     cutout: Media | None = None
     is_listed: bool
     has_steps: bool
+    created_at: str
+    ingredients: list[str]
     main_ingredients: list[str]
     updated_at: str
 
@@ -78,17 +81,29 @@ class Page(BaseModel):
     next_cursor: str | None
 
 
-def validate(request, draft):
+def validate(request, draft, lines=None):
     with transaction(request.app.state.engine) as db:
         check_session(request, db)
     if len(draft.markdown.encode()) > 1024**2:
         raise Problem(413, "payload_too_large", "菜谱正文不能超过 1 MiB")
-    return parse(draft.markdown)
+    return parse(draft.markdown, lines)
+
+
+class PreviewDraft(Draft):
+    include_lines: bool = False
+
+
+class EditorPreview(Preview):
+    lines: dict[str, int]
 
 
 @router.post("/recipe-previews")
-def preview(request: Request, draft: Draft) -> Preview:
-    return validate(request, draft)
+def preview(request: Request, draft: PreviewDraft) -> EditorPreview | Preview:
+    if not draft.include_lines:
+        return validate(request, draft)
+    lines = {}
+    result = validate(request, draft, lines)
+    return EditorPreview(**result.model_dump(), lines=lines)
 
 
 def derived(result, rev):
@@ -166,6 +181,8 @@ def summary(row, parsed, assigned):
         flavor=row.flavor,
         is_listed=bool(row.is_listed),
         has_steps=bool(parsed and parsed.content.steps),
+        created_at=iso(row.created_at),
+        ingredients=[item.name for g in groups for item in g.items],
         main_ingredients=[
             item.name
             for g in groups
@@ -379,7 +396,7 @@ def save(request, data, dish_id=None):
             "cutout_id": cutout,
             "name_key": name_key,
             "summary": (data.summary or "").strip() or None,
-            "flavor": (data.flavor or "").strip() or None,
+            "flavor": None,
             "is_listed": data.is_listed,
             "updated_by": user.id,
             "updated_at": stamp,
@@ -411,6 +428,8 @@ def save(request, data, dish_id=None):
             )
         ):
             raise Problem(422, "validation_failed", "请重新选择有效分类和不重复的标签")
+        if data.flavor and key(data.flavor):
+            assigned.add(flavor_tag(db, data.flavor, stamp))
         previous = (
             set(
                 db.execute(
@@ -525,3 +544,103 @@ def listing(request: Request, dish_id: int, data: Listing) -> Summary:
                 )
             )
         return detail(db, dish_id, user.id)
+
+
+class Categorize(Input):
+    action: Literal["category"]
+    category_id: Id | None
+
+
+class TagChange(Input):
+    action: Literal["add", "remove", "set"]
+    tag_ids: list[Id]
+
+
+class Visibility(Input):
+    action: Literal["listing"]
+    is_listed: bool
+
+
+class Batch(Input):
+    items: list[Position] = Field(min_length=1, max_length=500)
+    change: Categorize | TagChange | Visibility
+
+
+class BatchResult(BaseModel):
+    affected_count: int
+    conflicts: list[str]
+
+
+@router.post("/dishes/batch")
+def batch(request: Request, data: Batch) -> BatchResult:
+    ids = {int(t.id) for t in data.items}
+    change = data.change
+    if len(ids) != len(data.items):
+        raise Problem(422, "validation_failed", "菜品重复")
+    with transaction(request.app.state.engine, write=True) as db:
+        user, _, _ = check_session(request, db)
+        if (
+            isinstance(change, Categorize)
+            and change.category_id
+            and not db.scalar(
+                select(categories.c.id).where(
+                    categories.c.id == int(change.category_id)
+                )
+            )
+        ):
+            raise Problem(422, "validation_failed", "分类已失效")
+        if isinstance(change, TagChange):
+            chosen = {int(i) for i in change.tag_ids}
+            if chosen != set(
+                db.scalars(select(tags.c.id).where(tags.c.id.in_(chosen)))
+            ):
+                raise Problem(422, "validation_failed", "标签已失效")
+            assigned = read_tags(db, ids)
+        rows = {r.id: r for r in db.execute(select(dishes).where(dishes.c.id.in_(ids)))}
+        result = BatchResult(affected_count=0, conflicts=[])
+        stamp = now()
+        for item in data.items:
+            i = int(item.id)
+            row = rows.get(i)
+            if not row or row.rev != item.rev:
+                result.conflicts.append(item.id)
+                continue
+            values = {}
+            if isinstance(change, Categorize):
+                target = int(change.category_id) if change.category_id else None
+                if row.category_id == target:
+                    continue
+                values["category_id"] = target
+            elif isinstance(change, Visibility):
+                if row.is_listed == change.is_listed:
+                    continue
+                values["is_listed"] = change.is_listed
+            else:
+                before = {int(t["id"]) for t in assigned[i]}
+                after = {
+                    "add": before | chosen,
+                    "remove": before - chosen,
+                    "set": chosen,
+                }[change.action]
+                if before == after:
+                    continue
+                if before - after:
+                    db.execute(
+                        dish_tags.delete().where(
+                            dish_tags.c.dish_id == i,
+                            dish_tags.c.tag_id.in_(before - after),
+                        )
+                    )
+                for tag in after - before:
+                    db.execute(
+                        dish_tags.insert().values(
+                            dish_id=i, tag_id=tag, created_at=stamp
+                        )
+                    )
+            db.execute(
+                dishes.update()
+                .where(dishes.c.id == i)
+                .values(**values, updated_by=user.id, updated_at=stamp, rev=row.rev + 1)
+            )
+            result.affected_count += 1
+        return result

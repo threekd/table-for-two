@@ -23,12 +23,12 @@ class ChangeTests(unittest.TestCase):
         self.old = {
             "domain": "table.example.org",
             "port": 18080,
-            "release": tft.VERSION,
+            "release": "0.2.0-rc.1",
             "install_id": "abc",
             "phase": "ready",
             "volume": "original",
         }
-        self.new = dict(self.old, release="0.2.0")
+        self.new = dict(self.old, release=tft.VERSION)
         self.enterContext(patch.object(u, "GATES", self.base / "gate"))
 
     def state(self):
@@ -48,7 +48,7 @@ class ChangeTests(unittest.TestCase):
             u.candidate(
                 self.base,
                 self.old,
-                SimpleNamespace(version="0.2.0", bundle=package, sha256="wrong"),
+                SimpleNamespace(version=tft.VERSION, bundle=package, sha256="wrong"),
             )
         self.assertFalse(u.gate_path(self.old).exists())
 

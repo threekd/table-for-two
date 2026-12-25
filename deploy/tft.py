@@ -21,7 +21,7 @@ from pathlib import Path
 
 from tft_recipes import export_recipes, migrate, read_recipes
 
-VERSION = "0.2.0-rc.1"
+VERSION = "0.2.1"
 IMAGE = "table-for-two:" + VERSION
 TAR = f"table-for-two-{VERSION}-linux-amd64.tar"
 FILES = {
@@ -81,7 +81,7 @@ def bundle(path, expected, dest=None, version=VERSION):
             manifest = json.loads(z.read("deploy/release.json"))
             require(
                 manifest["release"] == version
-                and manifest["schema"] == "004"
+                and manifest["schema"] in ("004", "005")
                 and manifest["api"] == 1,
                 "Unsupported release",
             )

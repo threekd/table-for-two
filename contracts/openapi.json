@@ -134,6 +134,61 @@
         "title": "Auth",
         "type": "object"
       },
+      "Batch": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Categorize"
+              },
+              {
+                "$ref": "#/components/schemas/TagChange"
+              },
+              {
+                "$ref": "#/components/schemas/Visibility"
+              }
+            ],
+            "title": "Change"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Position"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "change"
+        ],
+        "title": "Batch",
+        "type": "object"
+      },
+      "BatchResult": {
+        "properties": {
+          "affected_count": {
+            "title": "Affected Count",
+            "type": "integer"
+          },
+          "conflicts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Conflicts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "affected_count",
+          "conflicts"
+        ],
+        "title": "BatchResult",
+        "type": "object"
+      },
       "Body_commit_api_v1_dish_imports_commit_post": {
         "properties": {
           "decision": {
@@ -145,6 +200,17 @@
             "format": "binary",
             "title": "File",
             "type": "string"
+          },
+          "package": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Package"
           }
         },
         "required": [
@@ -156,6 +222,11 @@
       },
       "Body_preview_api_v1_dish_imports_preview_post": {
         "properties": {
+          "as_copy": {
+            "default": false,
+            "title": "As Copy",
+            "type": "boolean"
+          },
           "confirmed_name": {
             "anyOf": [
               {
@@ -172,6 +243,17 @@
             "format": "binary",
             "title": "File",
             "type": "string"
+          },
+          "package": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Package"
           }
         },
         "required": [
@@ -244,6 +326,34 @@
           "timezone"
         ],
         "title": "Bootstrap",
+        "type": "object"
+      },
+      "Categorize": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "category",
+            "title": "Action",
+            "type": "string"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9][0-9]{0,17}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          }
+        },
+        "required": [
+          "action",
+          "category_id"
+        ],
+        "title": "Categorize",
         "type": "object"
       },
       "Change": {
@@ -562,6 +672,17 @@
           "rev": {
             "title": "Rev",
             "type": "integer"
+          },
+          "tone": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tone"
           }
         },
         "required": [
@@ -595,6 +716,10 @@
               }
             ]
           },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
           "cutout": {
             "anyOf": [
               {
@@ -623,6 +748,13 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "ingredients": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ingredients",
+            "type": "array"
           },
           "is_favorite": {
             "title": "Is Favorite",
@@ -689,11 +821,46 @@
           "flavor",
           "is_listed",
           "has_steps",
+          "created_at",
+          "ingredients",
           "main_ingredients",
           "updated_at",
           "recipe"
         ],
         "title": "Detail",
+        "type": "object"
+      },
+      "Directory": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PublicMember"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "next_cursor"
+        ],
+        "title": "Directory",
         "type": "object"
       },
       "DishWrite": {
@@ -783,18 +950,54 @@
         "title": "DishWrite",
         "type": "object"
       },
-      "Draft": {
-        "additionalProperties": false,
+      "EditorPreview": {
         "properties": {
-          "markdown": {
-            "title": "Markdown",
+          "can_save": {
+            "title": "Can Save",
+            "type": "boolean"
+          },
+          "content": {
+            "$ref": "#/components/schemas/Content"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/app__modules__recipes__parser__Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "lines": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Lines",
+            "type": "object"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "parser_version": {
+            "default": "1",
+            "title": "Parser Version",
             "type": "string"
           }
         },
         "required": [
-          "markdown"
+          "name",
+          "content",
+          "issues",
+          "can_save",
+          "lines"
         ],
-        "title": "Draft",
+        "title": "EditorPreview",
         "type": "object"
       },
       "Error": {
@@ -852,7 +1055,10 @@
             "type": "array"
           },
           "format": {
-            "const": "markdown",
+            "enum": [
+              "markdown",
+              "package"
+            ],
             "title": "Format",
             "type": "string"
           }
@@ -1175,6 +1381,17 @@
             "title": "Kind",
             "type": "string"
           },
+          "markdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Markdown"
+          },
           "matches": {
             "items": {
               "$ref": "#/components/schemas/Match"
@@ -1357,6 +1574,28 @@
           "token"
         ],
         "title": "Invite",
+        "type": "object"
+      },
+      "InviteOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_active": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Expected Active",
+            "type": "array"
+          },
+          "replace_active": {
+            "default": false,
+            "title": "Replace Active",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "expected_active"
+        ],
+        "title": "InviteOptions",
         "type": "object"
       },
       "ItemAdd": {
@@ -2276,50 +2515,6 @@
         "title": "Members",
         "type": "object"
       },
-      "Merge": {
-        "additionalProperties": false,
-        "properties": {
-          "rev": {
-            "minimum": 1.0,
-            "title": "Rev",
-            "type": "integer"
-          },
-          "target_id": {
-            "pattern": "^[1-9][0-9]{0,17}$",
-            "title": "Target Id",
-            "type": "string"
-          },
-          "target_rev": {
-            "minimum": 1.0,
-            "title": "Target Rev",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "rev",
-          "target_id",
-          "target_rev"
-        ],
-        "title": "Merge",
-        "type": "object"
-      },
-      "Merged": {
-        "properties": {
-          "affected_count": {
-            "title": "Affected Count",
-            "type": "integer"
-          },
-          "tag": {
-            "$ref": "#/components/schemas/Taxon"
-          }
-        },
-        "required": [
-          "affected_count",
-          "tag"
-        ],
-        "title": "Merged",
-        "type": "object"
-      },
       "Name": {
         "additionalProperties": false,
         "properties": {
@@ -2328,6 +2523,19 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "tone": {
+            "anyOf": [
+              {
+                "maximum": 7.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tone"
           }
         },
         "required": [
@@ -2484,6 +2692,25 @@
         "title": "Preview",
         "type": "object"
       },
+      "PreviewDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "include_lines": {
+            "default": false,
+            "title": "Include Lines",
+            "type": "boolean"
+          },
+          "markdown": {
+            "title": "Markdown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "markdown"
+        ],
+        "title": "PreviewDraft",
+        "type": "object"
+      },
       "Profile": {
         "properties": {
           "csrf_token": {
@@ -2510,6 +2737,36 @@
           "csrf_token"
         ],
         "title": "Profile",
+        "type": "object"
+      },
+      "PublicMember": {
+        "properties": {
+          "avatar_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "nickname": {
+            "title": "Nickname",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "nickname",
+          "avatar_id"
+        ],
+        "title": "PublicMember",
         "type": "object"
       },
       "Recipe": {
@@ -2671,6 +2928,19 @@
             "minimum": 1.0,
             "title": "Rev",
             "type": "integer"
+          },
+          "tone": {
+            "anyOf": [
+              {
+                "maximum": 7.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tone"
           }
         },
         "required": [
@@ -2974,6 +3244,10 @@
               }
             ]
           },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
           "cutout": {
             "anyOf": [
               {
@@ -3002,6 +3276,13 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "ingredients": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ingredients",
+            "type": "array"
           },
           "is_favorite": {
             "title": "Is Favorite",
@@ -3058,10 +3339,40 @@
           "flavor",
           "is_listed",
           "has_steps",
+          "created_at",
+          "ingredients",
           "main_ingredients",
           "updated_at"
         ],
         "title": "Summary",
+        "type": "object"
+      },
+      "TagChange": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "add",
+              "remove",
+              "set"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "tag_ids": {
+            "items": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "type": "string"
+            },
+            "title": "Tag Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "action",
+          "tag_ids"
+        ],
+        "title": "TagChange",
         "type": "object"
       },
       "Taxon": {
@@ -3088,6 +3399,17 @@
           "rev": {
             "title": "Rev",
             "type": "integer"
+          },
+          "tone": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tone"
           }
         },
         "required": [
@@ -3096,6 +3418,53 @@
           "rev"
         ],
         "title": "Taxon",
+        "type": "object"
+      },
+      "Transfer": {
+        "additionalProperties": false,
+        "properties": {
+          "rev": {
+            "minimum": 1.0,
+            "title": "Rev",
+            "type": "integer"
+          },
+          "target_id": {
+            "pattern": "^[1-9][0-9]{0,17}$",
+            "title": "Target Id",
+            "type": "string"
+          },
+          "target_rev": {
+            "minimum": 1.0,
+            "title": "Target Rev",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rev",
+          "target_id",
+          "target_rev"
+        ],
+        "title": "Transfer",
+        "type": "object"
+      },
+      "Visibility": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "listing",
+            "title": "Action",
+            "type": "string"
+          },
+          "is_listed": {
+            "title": "Is Listed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action",
+          "is_listed"
+        ],
+        "title": "Visibility",
         "type": "object"
       },
       "Wish": {
@@ -3637,6 +4006,38 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/about": {
+      "get": {
+        "operationId": "about_api_v1_about_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response About Api V1 About Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "About"
+      }
+    },
     "/api/v1/admin/household": {
       "get": {
         "operationId": "get_family_api_v1_admin_household_get",
@@ -3732,6 +4133,16 @@
               ],
               "title": "Cursor"
             }
+          },
+          {
+            "in": "query",
+            "name": "active_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Active Only",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -3760,6 +4171,23 @@
       },
       "post": {
         "operationId": "invite_api_v1_admin_invitations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/InviteOptions"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Options"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "content": {
@@ -4131,7 +4559,15 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Revision"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Transfer"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Revision"
+                  }
+                ],
+                "title": "Data"
               }
             }
           },
@@ -4483,6 +4919,44 @@
         "summary": "Create"
       }
     },
+    "/api/v1/dishes/batch": {
+      "post": {
+        "operationId": "batch_api_v1_dishes_batch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Batch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Batch"
+      }
+    },
     "/api/v1/dishes/{dish_id}": {
       "get": {
         "operationId": "get_dish_api_v1_dishes__dish_id__get",
@@ -4774,6 +5248,64 @@
           }
         },
         "summary": "Listing"
+      }
+    },
+    "/api/v1/household/members": {
+      "get": {
+        "operationId": "directory_api_v1_household_members_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Directory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Directory"
       }
     },
     "/api/v1/instance": {
@@ -5696,6 +6228,45 @@
         "summary": "Upload"
       }
     },
+    "/api/v1/media/{media_id}": {
+      "get": {
+        "operationId": "metadata_api_v1_media__media_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "media_id",
+            "required": true,
+            "schema": {
+              "title": "Media Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Media"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Metadata"
+      }
+    },
     "/api/v1/media/{media_id}/content": {
       "get": {
         "operationId": "content_api_v1_media__media_id__content_get",
@@ -5780,7 +6351,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Draft"
+                "$ref": "#/components/schemas/PreviewDraft"
               }
             }
           },
@@ -5791,7 +6362,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Preview"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/EditorPreview"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Preview"
+                    }
+                  ],
+                  "title": "Response Preview Api V1 Recipe Previews Post"
                 }
               }
             },
@@ -5988,56 +6567,6 @@
         "summary": "Rename Tags"
       }
     },
-    "/api/v1/tags/{item_id}/merge": {
-      "post": {
-        "operationId": "merge_api_v1_tags__item_id__merge_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "item_id",
-            "required": true,
-            "schema": {
-              "pattern": "^[1-9][0-9]{0,17}$",
-              "title": "Item Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Merge"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Merged"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Default Response"
-          }
-        },
-        "summary": "Merge"
-      }
-    },
     "/api/v1/tags/{item_id}/remove": {
       "post": {
         "operationId": "remove_tags_api_v1_tags__item_id__remove_post",
@@ -6057,7 +6586,15 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Revision"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Transfer"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Revision"
+                  }
+                ],
+                "title": "Data"
               }
             }
           },

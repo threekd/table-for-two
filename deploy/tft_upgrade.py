@@ -45,7 +45,7 @@ def manifest(base, state):
             / f"table-for-two-{state['release']}-linux-amd64.tar",
         )
         and data["api"] == 1
-        and data["schema"] == "004"
+        and data["schema"] in ("004", "005")
         and data["parser"] == "1",
         "Matching release files required",
     )

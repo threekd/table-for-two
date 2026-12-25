@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, Request, Response
 from pydantic import BaseModel, Field, SecretStr, field_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.db.database import transaction
 from app.db.schema_001 import grants, household, sessions, users
@@ -68,6 +68,27 @@ class Reset(Password):
 class Members(BaseModel):
     items: list[Member]
     next_cursor: str | None
+
+
+class PublicMember(BaseModel):
+    id: str
+    nickname: str
+    avatar_id: str | None
+
+
+class Directory(BaseModel):
+    items: list[PublicMember]
+    total: int
+    next_cursor: str | None
+
+
+@router.get("/about")
+def about(request: Request) -> dict[str, str]:
+    from app.snapshot import RELEASE
+
+    with transaction(request.app.state.engine) as db:
+        check_session(request, db)
+    return {"release": RELEASE, "api": request.app.version}
 
 
 class Invitations(BaseModel):
@@ -228,6 +249,34 @@ def marker(cursor, scope):
     return [int(x) for x in parts[1:]]
 
 
+@router.get("/household/members")
+def directory(
+    request: Request, limit: Limit = 30, cursor: str | None = None
+) -> Directory:
+    with transaction(request.app.state.engine) as db:
+        check_session(request, db)
+        start = 0 if cursor is None else marker(cursor, "members")[0]
+        c = users.c
+        rows = db.execute(
+            select(c.id, c.nickname, c.avatar_id)
+            .where(c.id > start)
+            .order_by(c.id)
+            .limit(limit + 1)
+        ).all()
+        return Directory(
+            items=[
+                PublicMember(
+                    id=str(r.id),
+                    nickname=r.nickname,
+                    avatar_id=str(r.avatar_id) if r.avatar_id else None,
+                )
+                for r in rows[:limit]
+            ],
+            total=db.scalar(select(func.count()).select_from(users)),
+            next_cursor=f"members.{rows[limit - 1].id}" if len(rows) > limit else None,
+        )
+
+
 @router.get("/admin/members")
 def members(request: Request, limit: Limit = 30, cursor: str | None = None) -> Members:
     with transaction(request.app.state.engine) as db:
@@ -247,12 +296,19 @@ def members(request: Request, limit: Limit = 30, cursor: str | None = None) -> M
 
 @router.get("/admin/invitations")
 def invitations(
-    request: Request, limit: Limit = 30, cursor: str | None = None
+    request: Request,
+    limit: Limit = 30,
+    cursor: str | None = None,
+    active_only: bool = False,
 ) -> Invitations:
     with transaction(request.app.state.engine) as db:
         admin(request, db)
         c = grants.c
         query = select(grants).where(c.kind == "invite")
+        if active_only:
+            query = query.where(
+                c.used_at.is_(None), c.revoked_at.is_(None), c.expires_at > now()
+            )
         if cursor is not None:
             stamp, gid = marker(cursor, "invites")
             query = query.where(

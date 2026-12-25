@@ -165,6 +165,13 @@ def upload(request: Request, file: UploadFile, transparent: bool = False) -> Med
         raise
 
 
+@router.get("/media/{media_id}")
+def metadata(request: Request, media_id: int) -> Media:
+    with transaction(request.app.state.engine) as db:
+        user, _, _ = check_session(request, db)
+        return info(authorize(db, request.app.state.settings, media_id, user.id))
+
+
 @router.get("/media/{media_id}/content", response_class=Response)
 def content(
     request: Request,

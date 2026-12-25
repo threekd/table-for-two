@@ -1,778 +1,417 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from "vue";
-import { Upload, Download, X, FileText, CheckCircle2 } from "@lucide/vue";
-import { request, checkInstance, expired } from "../account/api";
-import PhonePreview from "../editor/PhonePreview.vue";
-import type { Dish, Page, Preview, Summary } from "../editor/types";
-type History = { raw: string; date_text: string | null };
-type RecordInfo = {
-  id: string;
-  filename: string;
-  created_at: string;
-  metadata: Record<string, unknown>;
-  history: History[];
-};
-type Info = {
-  kind: "template" | "invalid" | "dish_only" | "recipe";
-  preview: Preview | null;
-  suggested_name: string | null;
-  metadata: Record<string, unknown>;
-  history: History[];
-  content_digest: string;
-  parser_version: string;
-  matches: { dish: Summary; reasons: string[] }[];
-  issues: Preview["issues"];
-};
-type Row = {
-  file: File;
-  info?: Info;
-  name: string;
-  selected: boolean;
-  error: string;
-  done: string;
-  original?: string;
-  existing?: string;
-};
-const props = defineProps<{
-  mode: "import" | "export" | "archive";
-  csrf: string;
-  dish?: Dish;
-}>();
-const emit = defineEmits<{ close: []; changed: [] }>();
-const dialog = ref<HTMLDialogElement>(),
+import {
+  Upload,
+  Download,
+  Plus,
+  X,
+  Info,
+  CheckCircle2,
+  ArrowRight,
+} from "@lucide/vue";
+import Bowls from "../../BrandBowls.vue";
+import { template } from "../editor/document";
+import ReviewDish from "./ReviewDish.vue";
+import {
+  inspect,
+  allowed,
+  commit,
+  status,
+  conflict,
+  labels,
+  type Row,
+} from "./review";
+import type { Source } from "./package";
+const props = defineProps<{ csrf: string }>();
+const emit = defineEmits<{ close: []; changed: []; view: [string[]] }>();
+const root = ref<HTMLDialogElement>(),
   input = ref<HTMLInputElement>();
-const busy = ref(false),
-  error = ref(""),
-  progress = ref("");
 const rows = ref<Row[]>([]),
-  index = ref(0),
-  current = computed(() => rows.value[index.value]);
+  active = ref(0),
+  filter = ref(0),
+  busy = ref(false),
+  error = ref(""),
+  progress = ref(""),
+  over = ref(false),
+  guide = ref(false),
+  stage = ref("review");
+let seq = 0;
+const step = ref(0),
+  total = ref(0);
+const current = computed(() => rows.value.find((r) => r.id === active.value));
+const states = computed(
+  () =>
+    new Map(
+      rows.value.map((r) => [
+        r.id,
+        status(
+          r,
+          rows.value.some((o) => conflict(r, o)),
+        ),
+      ]),
+    ),
+);
+function state(r: Row) {
+  return states.value.get(r.id)!;
+}
+function list(index: number) {
+  return rows.value.filter((r) => !index || state(r)[0] === index);
+}
+const visible = computed(() => list(filter.value));
 const chosen = computed(() =>
   rows.value.filter((r) => r.selected && allowed(r)),
 );
-const records = ref<RecordInfo[]>([]),
-  cursor = ref<string | null>(null);
-const items = ref<Summary[]>([]),
-  selected = ref<string[]>([]);
-const message = (e: unknown) => (e instanceof Error ? e.message : "请重试");
-const duplicate = (p: Info) =>
-  p.matches.length === 1 && p.matches[0].reasons.includes("digest");
-function allowed(r: Row) {
-  const p = r.info;
-  return (
-    !!p &&
-    !r.done &&
-    !r.error &&
-    (p.kind === "recipe" || p.kind === "dish_only") &&
-    p.matches.length < 2 &&
-    !duplicate(p) &&
-    r.name === p.suggested_name
-  );
-}
-function conflicts(r: Row) {
-  const p = r.info;
-  if (!p || !allowed(r)) return [];
-  const normalized = (s: string) => s.normalize("NFKC").trim().toLowerCase();
-  return rows.value.filter((other) => {
-    const q = other.info;
-    return (
-      other !== r &&
-      q &&
-      allowed(other) &&
-      (q.content_digest === p.content_digest ||
-        normalized(other.name) === normalized(r.name) ||
-        (p.metadata.permalink &&
-          String(p.metadata.permalink).trim() ===
-            String(q.metadata.permalink ?? "").trim()) ||
-        (p.matches.length && p.matches[0].dish.id === q.matches[0]?.dish.id))
-    );
-  });
-}
-const overlapping = computed(() =>
-  chosen.value.some((r) => conflicts(r).some((o) => o.selected)),
+const updates = computed(() => chosen.value.filter((r) => r.existing));
+const overlap = computed(() =>
+  chosen.value.some((r) => chosen.value.some((o) => conflict(r, o))),
 );
-function normal(r: Row) {
-  return (
-    allowed(r) &&
-    r.info?.kind === "recipe" &&
-    !r.info.matches.length &&
-    !r.info.issues.length &&
-    !conflicts(r).length
-  );
+const successful = computed(() =>
+  rows.value.flatMap((r) => (r.dishId ? [r.dishId] : [])),
+);
+const failed = computed(() => rows.value.filter((r) => r.error));
+const all = computed(
+  () => list(1).length > 0 && list(1).every((r) => r.selected),
+);
+function selectFilter(i: number) {
+  filter.value = i;
+  active.value = visible.value[0]?.id || 0;
 }
-function label(r: Row) {
-  const p = r.info;
-  if (r.done) return r.done;
-  if (r.error) return "失败 · 可重试";
-  if (!p) return "等待预览";
-  if (p.kind === "invalid") return "格式有误";
-  if (p.kind === "template") return "模板 · 跳过";
-  if (p.matches.length > 1) return "匹配冲突";
-  if (duplicate(p)) return "已归档 · 跳过";
-  if (r.name !== p.suggested_name) return "请重新预览";
-  if (conflicts(r).length) return "批内重复";
-  if (p.matches.length) return r.selected ? "确认更新" : "已存在 · 跳过";
-  if (p.kind === "dish_only") return "待补充";
-  return p.issues.length ? "请核对" : "可新建";
+function remove(r: Row) {
+  rows.value = rows.value.filter((o) => o !== r);
+  error.value = "";
+  if (!visible.value.length) selectFilter(0);
+  else if (active.value === r.id) active.value = visible.value[0].id;
 }
-async function run(job: () => Promise<void>) {
-  if (busy.value) return;
+function selectAll() {
+  const value = !all.value;
+  list(1).forEach((r) => (r.selected = value));
+}
+function toggle(r: Row) {
+  r.selected = !r.selected;
+  active.value = r.id;
+}
+function reset() {
+  rows.value = [];
+  stage.value = "review";
+  error.value = "";
+  selectFilter(0);
+}
+function filesChanged() {
+  const files = Array.from(input.value!.files ?? []);
+  input.value!.value = "";
+  add(files);
+}
+async function add(files: File[]) {
+  over.value = false;
+  if (!files.length || busy.value || stage.value !== "review") return;
   busy.value = true;
   error.value = "";
+  const start = rows.value.length;
+  const weight = (s: Source) =>
+    s.file.size + Object.values(s.images ?? {}).reduce((n, b) => n + b.size, 0);
+  let used = rows.value.reduce((n, r) => n + weight(r), 0);
   try {
-    await job();
-  } catch (e) {
-    error.value = message(e);
+    for (const file of files) {
+      if (rows.value.length === 100) {
+        error.value = "每批最多 100 份，剩余文件请分批导入";
+        break;
+      }
+      let sources: Source[];
+      try {
+        progress.value = "正在读取 " + file.name;
+        sources = /\.zip$/i.test(file.name)
+          ? await (await import("./package")).unpack(file)
+          : [{ file }];
+      } catch (e) {
+        sources = [{ file, invalid: (e as Error).message }];
+      }
+      if (sources.length + rows.value.length > 100) {
+        error.value = "每批最多 100 份，未添加 " + file.name;
+        continue;
+      }
+      const bytes = sources.reduce((n, r) => n + weight(r), 0);
+      if (used + bytes > 128 * 1024 ** 2) {
+        error.value = "单批内容最多 128 MiB，请分批导入。未添加 " + file.name;
+        continue;
+      }
+      used += bytes;
+      rows.value.push(
+        ...sources.map((source) => ({
+          ...source,
+          id: ++seq,
+          name: "",
+          selected: false,
+          error: "",
+          fields: [],
+          copy: false,
+          restore: false,
+          raw: "",
+          without: false,
+        })),
+      );
+    }
+    filter.value = 0;
+    active.value = rows.value[start]?.id ?? active.value;
+    for (let i = start; i < rows.value.length; i++) {
+      progress.value = "正在核对 " + (i + 1) + " / " + rows.value.length;
+      await inspect(rows.value[i], props.csrf);
+    }
+    rows.value.forEach((r, i) => {
+      if (i >= start || state(r)[1] === "批内重复")
+        r.selected = state(r)[0] === 1;
+    });
   } finally {
     busy.value = false;
     progress.value = "";
   }
 }
-async function inspect(row: Row) {
-  row.error = "";
-  row.selected = false;
-  row.info = undefined;
-  row.existing = undefined;
+async function rename(name: string, copy: boolean) {
+  const r = current.value;
+  if (!r || busy.value) return;
+  busy.value = true;
+  filter.value = 0;
+  r.copy = copy;
   try {
-    const data = new FormData();
-    data.append("file", row.file);
-    if (row.name.trim()) data.append("confirmed_name", row.name.trim());
-    const p = await request<Info>(
-      "dish-imports/preview",
-      "POST",
-      data,
-      props.csrf,
-    );
-    row.info = p;
-    row.name = p.suggested_name || row.name;
-  } catch (e) {
-    row.error = message(e);
+    await inspect(r, props.csrf, name);
+    r.selected = state(r)[0] === 1;
+  } finally {
+    busy.value = false;
   }
 }
-function filesChanged() {
-  const files = Array.from(input.value?.files || []);
-  if (!files.length) return;
-  input.value!.value = "";
-  const start = rows.value.length;
-  rows.value.push(
-    ...files.map((file) => ({
-      file,
-      name: "",
-      selected: false,
-      error: "",
-      done: "",
-    })),
-  );
-  index.value = start;
-  run(async () => {
-    for (let i = start; i < rows.value.length; i++) {
-      progress.value = "正在预览 " + (i + 1) + " / " + rows.value.length;
-      await inspect(rows.value[i]);
-    }
-  });
-}
-async function showExisting(r: Row) {
-  const d = await request<Dish>("dishes/" + r.info!.matches[0].dish.id);
-  if (d.rev !== r.info!.matches[0].dish.rev) {
-    r.error = "菜谱已更新，请重新预览";
-    r.selected = false;
+async function submit() {
+  if (busy.value || overlap.value || !chosen.value.length) return;
+  if (updates.value.length && stage.value !== "confirm") {
+    stage.value = "confirm";
     return;
   }
-  r.existing = d.recipe?.markdown || "# " + d.name;
-}
-async function commit() {
-  if (overlapping.value) return;
   const batch = chosen.value;
-  const updates = batch.filter((r) => r.info!.matches.length);
-  if (
-    updates.length &&
-    !confirm(
-      "将更新以下菜品，已有做法可能被替换。确认已核对？\n" +
-        updates
-          .map((r) => r.info!.matches[0].dish.name + " → " + r.name)
-          .join("\n"),
-    )
-  )
-    return;
-  for (const [i, r] of batch.entries()) {
-    progress.value = "正在导入 " + (i + 1) + " / " + batch.length;
-    const p = r.info!,
-      target = p.matches[0]?.dish;
-    const data = new FormData();
-    data.append("file", r.file);
-    data.append(
-      "decision",
-      JSON.stringify({
-        content_digest: p.content_digest,
-        parser_version: p.parser_version,
-        confirmed_name: r.name,
-        action: target
-          ? "update"
-          : p.kind === "dish_only"
-            ? "create_dish_only"
-            : "create",
-        target_id: target?.id,
-        rev: target?.rev,
-        matched_ids: p.matches.map((m) => m.dish.id),
-      }),
-    );
-    try {
-      const result = await request<{
-        outcome: "created" | "skipped" | "updated";
-      }>("dish-imports/commit", "POST", data, props.csrf);
-      r.done = { created: "已新建", skipped: "已跳过", updated: "已更新" }[
-        result.outcome
-      ];
-    } catch (e) {
-      r.error = message(e);
+  total.value = batch.length;
+  step.value = 0;
+  stage.value = "progress";
+  busy.value = true;
+  error.value = "";
+  try {
+    for (const [i, r] of batch.entries()) {
+      progress.value =
+        "正在导入 " + (i + 1) + " / " + batch.length + " · " + r.name;
+      try {
+        await commit(r, props.csrf);
+      } catch (e) {
+        r.error = (e as Error).message;
+      }
+      r.selected = false;
+      step.value = i + 1;
     }
-    r.selected = false;
+    emit("changed");
+    stage.value = "result";
+  } finally {
+    busy.value = false;
+    progress.value = "";
   }
-  emit("changed");
-  const failed = rows.value.findIndex((r) => r.error);
-  if (failed >= 0) index.value = failed;
 }
-async function fetchRecords() {
-  const page = await request<{
-    items: RecordInfo[];
-    next_cursor: string | null;
-  }>(
-    "dishes/" +
-      props.dish!.id +
-      "/imports" +
-      (cursor.value ? "?cursor=" + cursor.value : ""),
-  );
-  records.value.push(...page.items);
-  cursor.value = page.next_cursor;
+function review(r?: Row) {
+  stage.value = "review";
+  selectFilter(0);
+  if (r) active.value = r.id;
 }
-async function catalog() {
-  items.value = [];
-  selected.value = [];
-  let next: string | null = null;
-  do {
-    const page: Page = await request<Page>(
-      "dishes?limit=100" + (next ? "&cursor=" + encodeURIComponent(next) : ""),
-    );
-    items.value.push(...page.items);
-    next = page.next_cursor;
-  } while (next);
-}
-async function download() {
-  await checkInstance();
-  const res = await fetch("/api/v1/dish-exports", {
-    redirect: "error",
-    cache: "no-store",
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": props.csrf },
-    body: JSON.stringify({ dish_ids: selected.value, format: "markdown" }),
-    signal: AbortSignal.timeout(60000),
-  });
-  if (res.status === 401) expired.dispatchEvent(new Event("expired"));
-  if (!res.ok) throw Error((await res.json()).message || "下载失败");
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(await res.blob());
-  a.download = decodeURIComponent(
-    res.headers.get("Content-Disposition")?.split("''")[1] ||
-      "table-for-two.zip",
-  );
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-}
-onMounted(() => {
-  dialog.value!.showModal();
-  if (props.mode === "archive") run(fetchRecords);
-  if (props.mode === "export") run(catalog);
-});
+onMounted(() => root.value!.showModal());
 </script>
 <template>
   <dialog
-    class="exchange"
-    ref="dialog"
-    aria-labelledby="exchange-title"
+    ref="root"
+    class="x-dialog"
+    :class="{ 'x-wide': rows.length && stage === 'review' }"
+    aria-label="导入菜谱"
     @cancel.prevent="!busy && emit('close')"
+    @dragover.prevent="over = true"
+    @dragleave.self="over = false"
+    @drop.prevent="add(Array.from($event.dataTransfer?.files ?? []))"
   >
-    <header>
-      <h1 id="exchange-title">
+    <div class="x-head">
+      <h2>
         {{
-          { import: "导入菜谱", export: "导出菜谱", archive: "导入记录" }[mode]
+          stage === "confirm"
+            ? "确认更新已有菜谱？"
+            : stage === "result"
+              ? "导入结果"
+              : "导入菜谱"
         }}
-      </h1>
-      <button :disabled="busy" aria-label="关闭" @click="emit('close')">
+      </h2>
+      <template v-if="rows.length && stage === 'review'"
+        ><span>共 {{ rows.length }} 份</span
+        ><button class="bordered" :disabled="busy" @click="input?.click()">
+          <Plus />添加文件
+        </button></template
+      >
+      <button aria-label="关闭" :disabled="busy" @click="emit('close')">
         <X />
       </button>
-    </header>
-    <div class="error" role="alert" v-if="error">
-      {{ error }}
-      <button
-        v-if="mode !== 'import'"
-        @click="run(mode === 'export' ? catalog : fetchRecords)"
-      >
-        重试
-      </button>
     </div>
-    <template v-if="mode === 'import'">
-      <input
-        hidden
-        ref="input"
-        type="file"
-        multiple
-        accept=".md,.markdown"
-        @change="filesChanged"
-      />
-      <div v-if="!rows.length" class="drop">
-        <FileText />
-        <h2>把旧菜谱带到餐桌</h2>
-        <p>
-          可多选 Markdown 文件，每份最多 1 MiB。预览后确认导入，原件会一并保存。
+    <input
+      ref="input"
+      hidden
+      type="file"
+      multiple
+      accept=".md,.markdown,.zip"
+      @change="filesChanged"
+    />
+    <p v-if="error" role="alert">{{ error }}</p>
+    <div v-if="stage === 'result'" class="x-result x-scroll">
+      <CheckCircle2 />
+      <h2>{{ failed.length ? "部分菜谱需要重新核对" : "菜谱导入完成" }}</h2>
+      <p>
+        新建 {{ rows.filter((r) => r.done === "已新建").length }} · 更新
+        {{ rows.filter((r) => r.done === "已更新").length }} · 跳过
+        {{ rows.length - successful.length - failed.length }} · 失败
+        {{ failed.length }}
+      </p>
+      <p v-for="r in failed" :key="r.id">{{ r.file.name }} · {{ r.error }}</p>
+      <div class="x-line">
+        <button @click="reset">继续导入</button
+        ><button @click="review(failed[0])">
+          {{ failed.length ? "重新核对" : "查看明细" }}
+        </button>
+        <button
+          v-if="successful.length"
+          class="bordered"
+          @click="emit('view', successful)"
+        >
+          查看本次导入</button
+        ><button class="accent" @click="emit('close')">完成</button>
+      </div>
+    </div>
+    <div v-else-if="stage === 'confirm'" class="x-scroll">
+      <p>
+        新建 {{ chosen.length - updates.length }} 份，更新
+        {{ updates.length }} 份。确认替换以下菜谱的正文和勾选的信息？
+      </p>
+      <p v-for="r in updates" :key="r.id">· {{ r.existing?.name }}</p>
+      <small>保留已有食记、收藏和餐次记录。缺少步骤的文件不会覆盖正文。</small>
+      <div class="x-line">
+        <button @click="stage = 'review'">返回核对</button
+        ><button class="accent" @click="submit">确认导入</button>
+      </div>
+    </div>
+    <div v-else-if="stage === 'progress'" class="x-result">
+      <p>{{ progress }}</p>
+      <progress :max="total" :value="step" />
+    </div>
+    <template v-else-if="!rows.length">
+      <div class="x-scroll">
+        <div class="x-drop" :class="{ over }" @click="!busy && input?.click()">
+          <div class="x-folder"><Bowls /></div>
+          <h2>将菜谱文件拖到这里</h2>
+          <p>支持 Markdown 文件和 ZIP 菜谱包</p>
+          <button class="accent" :disabled="busy">
+            <Upload />{{ progress || "选择文件" }}
+          </button>
+        </div>
+        <p class="x-line"><Info />导入前可预览核对，已有菜谱不会自动覆盖。</p>
+        <p v-if="guide">
+          使用 UTF-8 编码，每份 Markdown 最多 1
+          MiB。使用一级标题填写菜名，做法用有序列表。每批最多 100 份，ZIP
+          解压后最多 128 MiB。新菜默认下架。
         </p>
-        <button class="accent" @click="input?.click()">
-          <Upload />选择文件
+      </div>
+      <div class="x-foot">
+        <a
+          download="菜谱模板.md"
+          :href="
+            'data:text/markdown;charset=utf-8,' + encodeURIComponent(template)
+          "
+          ><Download />下载 Markdown 模板</a
+        ><button @click="guide = !guide">
+          {{ guide ? "收起格式说明" : "查看格式说明" }}<ArrowRight />
         </button>
       </div>
-      <template v-else>
-        <div class="batch">
-          <div class="file-list">
-            <div class="actions">
-              <button :disabled="busy" @click="input?.click()">
-                <Upload />添加文件</button
-              ><button
-                :disabled="busy"
-                @click="rows.forEach((r) => (r.selected ||= normal(r)))"
-              >
-                勾选无冲突新菜
-              </button>
-            </div>
-            <div
-              v-for="(r, i) in rows"
-              :key="i"
-              class="file"
-              :class="{ active: index === i }"
-            >
-              <CheckCircle2 v-if="r.done" /><input
-                v-else
-                type="checkbox"
-                :aria-label="'选择 ' + r.file.name"
-                :disabled="busy || !allowed(r) || !!r.info?.matches.length"
-                v-model="r.selected"
-              />
-              <button @click="index = i">
-                <span>{{ r.file.name }}</span><small>{{ label(r) }}</small>
-              </button>
-            </div>
-          </div>
-          <div class="review" :key="index">
-            <div class="inspector">
-              <strong>{{ current.file.name }}</strong>
-              <div class="error" v-if="current.error">{{ current.error }}</div>
-              <div
-                class="actions"
-                v-if="!current.done && current.info?.kind !== 'template'"
-              >
-                <input
-                  v-model="current.name"
-                  aria-label="导入菜名"
-                  placeholder="菜名"
-                  maxlength="100"
-                  :disabled="busy"
-                  @input="current.selected = false"
-                />
-                <button :disabled="busy" @click="run(() => inspect(current))">
-                  重新预览
-                </button>
-              </div>
-              <template v-if="current.info">
-                <div v-if="conflicts(current).length" class="warning">
-                  和本批的
-                  {{
-                    conflicts(current)
-                      .map((r) => r.file.name)
-                      .join("、")
-                  }}
-                  重复。请选择一份，或修改菜名后重新预览。
-                </div>
-                <p v-if="current.info.kind === 'template'">
-                  目录模板自动跳过。
-                </p>
-                <p v-if="current.info.metadata.tags">
-                  标签 · {{ [current.info.metadata.tags].flat().join("、") }}
-                </p>
-                <div
-                  class="warning"
-                  v-for="(issue, i) in current.info.issues"
-                  :key="i"
-                >
-                  {{ issue.line ? "第 " + issue.line + " 行 · " : ""
-                  }}{{ issue.message }}
-                </div>
-                <div
-                  v-if="current.info.matches.length && !current.done"
-                  class="warning"
-                >
-                  <div v-for="m in current.info.matches" :key="m.dish.id">
-                    {{ m.dish.name }} ·
-                    {{
-                      m.reasons
-                        .map(
-                          (v) =>
-                            ({
-                              name: "同名",
-                              permalink: "永久链接相同",
-                              digest: "原件相同",
-                            })[v],
-                        )
-                        .join("、")
-                    }}
-                  </div>
-                  <p v-if="current.info.matches.length > 1">
-                    匹配到多道菜，请先核对菜名与永久链接。
-                  </p>
-                  <p v-else-if="duplicate(current.info)">
-                    此原件已导入，将保留库中最新修改。
-                  </p>
-                  <template v-else>
-                    <button
-                      :disabled="busy"
-                      @click="run(() => showExisting(current))"
-                    >
-                      对照已保存正文
-                    </button>
-                    <pre v-if="current.existing">{{ current.existing }}</pre>
-                    <label
-                      ><input
-                        type="checkbox"
-                        v-model="current.selected"
-                        :disabled="busy || !allowed(current)"
-                      />{{
-                        current.info.kind === "dish_only"
-                          ? "保留原正文，追加归档和标签"
-                          : "确认更新这道菜，替换已保存正文"
-                      }}</label
-                    >
-                  </template>
-                </div>
-                <label v-else-if="allowed(current)"
-                  ><input
-                    type="checkbox"
-                    v-model="current.selected"
-                    :disabled="busy"
-                  />{{
-                    current.info.kind === "dish_only"
-                      ? "保留为待补菜品"
-                      : "新建这道菜"
-                  }}</label
-                >
-                <details v-if="current.info.history.length">
-                  <summary>
-                    历史笔记 · {{ current.info.history.length }}
-                  </summary>
-                  <pre v-for="(h, i) in current.info.history" :key="i">{{
-                    h.raw
-                  }}</pre>
-                </details>
-                <details v-if="Object.keys(current.info.metadata).length">
-                  <summary>旧版元数据</summary>
-                  <pre>{{ current.info.metadata }}</pre>
-                </details>
-              </template>
-              <button
-                v-if="!current.original"
-                :disabled="busy || current.file.size > 1048576"
-                @click="
-                  run(async () => {
-                    const row = current;
-                    row.original = await row.file.text();
-                  })
-                "
-              >
-                查看原文
-              </button>
-              <details v-else open>
-                <summary>原文</summary>
-                <pre>{{ current.original }}</pre>
-              </details>
-            </div>
-            <PhonePreview
-              v-if="current.info?.preview"
-              :preview="{ ...current.info.preview, issues: [] }"
-              status="转换后的菜谱"
+    </template>
+    <template v-else>
+      <div class="x-tabs" :inert="busy">
+        <template v-for="(label, i) in labels" :key="i"
+          ><button
+            v-if="i !== 5 || list(i).length"
+            :aria-pressed="i === filter"
+            :disabled="!list(i).length"
+            @click="selectFilter(i)"
+          >
+            <i v-if="i" :data-type="i" />{{ label }} {{ list(i).length }}
+          </button></template
+        >
+      </div>
+      <div class="x-split" :inert="busy">
+        <div class="x-files">
+          <label class="x-all"
+            ><input
+              type="checkbox"
+              :checked="all"
+              :indeterminate="!all && list(1).some((r) => r.selected)"
+              :disabled="!list(1).length"
+              @change="selectAll"
+            />全选可导入项</label
+          >
+          <div
+            class="x-file"
+            v-for="r in visible"
+            :key="r.id"
+            :class="{ active: active === r.id }"
+          >
+            <input
+              type="checkbox"
+              :aria-label="'选择 ' + r.file.name"
+              :checked="r.selected"
+              :disabled="!allowed(r)"
+              @change="toggle(r)"
             />
+            <button @click="active = r.id">
+              <span
+                >{{ r.name || r.file.name
+                }}<small>{{ r.file.name }}</small></span
+              ><span class="x-badge" :data-type="state(r)[0]">{{
+                state(r)[1]
+              }}</span>
+            </button>
+            <button
+              v-if="!r.done"
+              class="x-remove"
+              :aria-label="'移除 ' + r.file.name"
+              @click="remove(r)"
+            >
+              <X />
+            </button>
           </div>
         </div>
-        <footer>
-          <span aria-live="polite">{{
-            (overlapping ? "本批有重复选择，请每组只选一份" : "") ||
-            progress ||
-            "共 " +
-              rows.length +
-              " 份 · 已处理 " +
-              rows.filter((r) => r.done).length +
-              " 份 · 失败 " +
-              rows.filter((r) => r.error || r.info?.kind === "invalid").length +
-              " 份"
-          }}</span>
-          <button
-            @click="rows.forEach((r) => (r.selected = false))"
-            :disabled="busy"
-          >
-            取消选择
-          </button>
-          <button
-            class="accent"
-            :disabled="busy || !chosen.length || overlapping"
-            @click="run(commit)"
-          >
-            确认导入 {{ chosen.length }} 份
-          </button>
-        </footer>
-      </template>
-    </template>
-    <template v-if="mode === 'export'">
-      <div class="scroll">
-        <p>
-          导出最新保存的正文。单份为 Markdown，多份打包为
-          ZIP。标签、历史和原件不包含在内。每次最多 100 份。
-        </p>
-        <button
-          :disabled="busy"
-          @click="
-            selected = selected.length
-              ? []
-              : items.slice(0, 100).map((d) => d.id)
-          "
-        >
-          {{
-            selected.length
-              ? "取消选择"
-              : items.length > 100
-                ? "选择前 100 份"
-                : "全选"
-          }}
-        </button>
-        <label class="pick" v-for="d in items" :key="d.id"
-          ><input
-            type="checkbox"
-            v-model="selected"
-            :value="d.id"
-            :disabled="
-              busy || (selected.length >= 100 && !selected.includes(d.id))
-            "
-          />{{ d.name }}<small v-if="!d.has_steps">待补充</small></label
-        >
+        <ReviewDish
+          v-if="current"
+          :key="current.id"
+          :model-value="current"
+          :busy="busy"
+          :state="state(current)"
+          @rename="rename"
+          @retry="rename(current.name, current.copy)"
+        />
       </div>
-      <footer>
-        <span>已选 {{ selected.length }} 份</span
+      <div class="x-foot">
+        <div>
+          {{
+            progress ||
+            "已选 " +
+              chosen.length +
+              " 份 · 新建 " +
+              (chosen.length - updates.length) +
+              " · 更新 " +
+              updates.length
+          }}<small v-if="overlap" role="alert">请先处理批内重复项</small>
+        </div>
+        <button class="bordered" :disabled="busy" @click="emit('close')">
+          取消</button
         ><button
           class="accent"
-          :disabled="busy || !selected.length"
-          @click="run(download)"
+          :disabled="busy || overlap || !chosen.length"
+          @click="submit"
         >
-          <Download />{{ selected.length > 1 ? "下载 ZIP" : "下载 Markdown" }}
+          导入 {{ chosen.length }} 份
         </button>
-      </footer>
-    </template>
-    <div v-if="mode === 'archive'" class="scroll">
-      <h2>{{ dish?.name }}</h2>
-      <p v-if="!records.length && !busy && !error">还没有导入记录。</p>
-      <div class="record" v-for="r in records" :key="r.id">
-        <strong>{{ r.filename }}</strong>
-        <p>{{ new Date(r.created_at).toLocaleString() }}</p>
-        <a
-          :href="
-            '/api/v1/dishes/' + dish?.id + '/imports/' + r.id + '/original'
-          "
-          download
-          >下载原件</a
-        >
-        <pre v-for="(h, i) in r.history" :key="i">{{ h.raw }}</pre>
-        <details>
-          <summary>旧版元数据</summary>
-          <pre>{{ r.metadata }}</pre>
-        </details>
       </div>
-      <button v-if="cursor" :disabled="busy" @click="run(fetchRecords)">
-        加载更多
-      </button>
-    </div>
+    </template>
   </dialog>
 </template>
-<style scoped>
-.exchange {
-  padding: 0;
-  border: 0;
-  border-radius: 18px;
-  width: min(1020px, 95vw);
-  max-height: 90svh;
-  color: inherit;
-  overflow: auto;
-}
-.exchange[open] {
-  display: flex;
-  flex-direction: column;
-}
-.exchange::backdrop {
-  background: #30251b66;
-}
-.exchange header,
-footer {
-  flex: none;
-}
-.drop {
-  text-align: center;
-  padding: 72px 24px;
-  background: #fffcf7;
-}
-.drop > svg {
-  color: var(--rust);
-  width: 44px;
-  height: 44px;
-}
-.drop p,
-.scroll p {
-  margin: 10px 0 24px;
-  color: #726453;
-}
-.batch {
-  display: grid;
-  grid-template-columns: 36% minmax(0, 1fr);
-  min-height: 0;
-  height: 68svh;
-}
-.file-list,
-.review,
-.scroll {
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-.file-list {
-  background: #fdf9f3;
-  border-right: 1px solid var(--line);
-  padding: 10px;
-}
-.file,
-.actions,
-.pick,
-footer {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-}
-.file,
-.actions {
-  padding: 6px 10px;
-}
-.actions {
-  flex-wrap: wrap;
-  padding-inline: 0;
-}
-.actions button {
-  background: white;
-  border: 1px solid var(--line);
-}
-.file {
-  border-radius: 10px;
-  margin: 4px 0;
-}
-.file button {
-  min-width: 0;
-  flex: 1;
-  justify-content: space-between;
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-.file.active {
-  background: #fbe5d4;
-  color: #973913;
-}
-.file small,
-.pick small {
-  flex-shrink: 0;
-  color: #765844;
-}
-.file svg {
-  color: #527c43;
-}
-input[type="checkbox"] {
-  accent-color: var(--rust);
-  width: 16px;
-  height: 16px;
-  flex: none;
-  margin: 0 6px 0 0;
-}
-input:not([type]) {
-  font: inherit;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 9px;
-  min-width: 0;
-  max-width: 100%;
-}
-.inspector,
-.scroll {
-  padding: 22px;
-  overflow-wrap: anywhere;
-}
-.inspector {
-  font-size: 14px;
-  line-height: 1.8;
-}
-.inspector label {
-  display: block;
-  font-weight: 600;
-  margin: 8px 0;
-}
-.inspector .warning {
-  padding: 8px 12px;
-  border-radius: 8px;
-  margin: 4px 0;
-}
-.inspector :deep(p) {
-  margin: 4px 0;
-}
-details {
-  margin: 10px 0;
-}
-summary {
-  cursor: pointer;
-}
-pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font: 14px/1.7 monospace;
-  padding: 14px;
-  background: #f9f6f0;
-  border-radius: 10px;
-}
-footer {
-  padding: 14px 22px;
-  border-top: 1px solid var(--line);
-  flex-wrap: wrap;
-}
-footer span {
-  margin-right: auto;
-  font-size: 14px;
-  color: #766553;
-}
-.pick,
-.record {
-  padding: 16px 0;
-  border-top: 1px solid var(--line);
-}
-.record a {
-  color: var(--rust);
-}
-@media (max-width: 760px) {
-  .batch {
-    grid-template-columns: 1fr;
-    grid-template-rows: 32% 68%;
-  }
-  .exchange header {
-    min-height: 50px;
-  }
-  .file-list {
-    padding: 4px;
-  }
-  footer {
-    padding: 8px;
-  }
-}
-</style>

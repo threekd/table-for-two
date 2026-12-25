@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import re
+import unicodedata
 import zipfile
 from typing import Literal
 from urllib.parse import quote
@@ -16,12 +17,13 @@ from sqlalchemy.dialects.sqlite import insert
 from app.db.database import transaction
 from app.db.schema_002 import dish_tags, dishes, recipes, tags
 from app.db.schema_003 import imports
+from app.modules.catalog import bundles
 from app.modules.catalog.routes import Summary, detail, write_body
 from app.modules.identity.models import Input
 from app.modules.identity.routes import check_session
 from app.modules.identity.security import Problem, iso, key, now
 from app.modules.recipes.legacy import History, prepare, tag_names
-from app.modules.recipes.parser import VERSION, Issue, Preview
+from app.modules.recipes.parser import VERSION, Issue, Preview, parse
 
 router = APIRouter()
 LIMIT = 1024**2
@@ -39,6 +41,7 @@ class ImportPreview(BaseModel):
     kind: Literal["template", "invalid", "dish_only", "recipe"]
     suggested_name: str | None = None
     preview: Preview | None = None
+    markdown: str | None = None
     metadata: dict = Field(default_factory=dict)
     history: list[History] = Field(default_factory=list)
     matches: list[Match] = Field(default_factory=list)
@@ -53,6 +56,8 @@ class Decision(Input):
     target_id: str | None = None
     rev: int | None = None
     matched_ids: list[str]
+    options: bundles.Choices = Field(default_factory=bundles.Choices)
+    as_copy: bool = False
 
 
 class Result(BaseModel):
@@ -77,7 +82,7 @@ class Records(BaseModel):
 
 class Export(Input):
     dish_ids: list[str] = Field(min_length=1, max_length=100)
-    format: Literal["markdown"]
+    format: Literal["markdown", "package"]
 
 
 def read(request, file):
@@ -96,12 +101,28 @@ def read(request, file):
     )
 
 
-def analyze(info, data, rename):
-    if info.filename.casefold() == "readme.md":
+def analyze(info, data, rename, packed=None):
+    if not packed and info.filename.casefold() == "readme.md":
         info.kind = "template"
         return None
     try:
-        meta, history, body, parsed, warnings = prepare(info.filename, data, rename)
+        if packed:
+            body = data.decode("utf-8-sig")
+            parsed = parse(body)
+            if not parsed.name or "\x00" in body:
+                raise ValueError("菜谱包正文缺少有效的一级标题")
+            if rename and rename != parsed.name:
+                if len(rename) > 100 or len(rename.splitlines()) != 1:
+                    raise ValueError("请输入单行菜名")
+                body = re.sub(
+                    r"(?m)^#\s+[^\r\n]+", lambda _: "# " + rename, body, count=1
+                )
+                parsed = parse(body)
+                if parsed.name != rename:
+                    raise ValueError("无法替换菜谱标题")
+            meta, history, warnings = {}, [], []
+        else:
+            meta, history, body, parsed, warnings = prepare(info.filename, data, rename)
     except (ValueError, RecursionError) as e:
         info.issues = [
             Issue(
@@ -110,6 +131,7 @@ def analyze(info, data, rename):
             )
         ]
         return None
+    info.markdown = body
     info.metadata = meta
     info.history = history
     info.suggested_name = parsed.name
@@ -126,14 +148,14 @@ def permalink(info):
     return info.metadata.get("permalink", "").strip() or None
 
 
-def matches(db, info, user_id):
+def matches(db, info, user_id, as_copy=False):
     reasons = {}
     same = db.scalar(
         select(dishes.c.id).where(dishes.c.name_key == key(info.suggested_name))
     )
     if same:
         reasons[same] = {"name"}
-    link = permalink(info)
+    link = None if as_copy else permalink(info)
     condition = imports.c.content_digest == info.content_digest
     if link:
         condition = or_(condition, imports.c.permalink == link)
@@ -155,13 +177,18 @@ def matches(db, info, user_id):
 
 @router.post("/dish-imports/preview")
 def preview(
-    request: Request, file: UploadFile, confirmed_name: str | None = Form(None)
+    request: Request,
+    file: UploadFile,
+    confirmed_name: str | None = Form(None),
+    package: str | None = Form(None),
+    as_copy: bool = Form(False),
 ) -> ImportPreview:
     data, info = read(request, file)
-    if analyze(info, data, confirmed_name) and info.kind != "invalid":
+    packed = bundles.packaged(info, package)
+    if analyze(info, data, confirmed_name, packed) and info.kind != "invalid":
         with transaction(request.app.state.engine) as db:
             user, _, _ = check_session(request, db)
-            info.matches = matches(db, info, user.id)
+            info.matches = matches(db, info, user.id, as_copy)
     return info
 
 
@@ -189,21 +216,26 @@ def changed():
 
 @router.post("/dish-imports/commit", responses={201: {"model": Result}})
 def commit(
-    request: Request, response: Response, file: UploadFile, decision: str = Form()
+    request: Request,
+    response: Response,
+    file: UploadFile,
+    decision: str = Form(),
+    package: str | None = Form(None),
 ) -> Result:
     data, info = read(request, file)
     try:
         choice = Decision.model_validate_json(decision)
     except ValidationError:
         raise Problem(422, "validation_failed", "请检查导入选项") from None
+    packed = bundles.packaged(info, package)
     if choice.content_digest != info.content_digest:
         changed()
-    body = analyze(info, data, choice.confirmed_name)
+    body = analyze(info, data, choice.confirmed_name, packed)
     if info.kind not in ("recipe", "dish_only") or not choice.confirmed_name.strip():
         raise Problem(422, "recipe_invalid", "请先修正文件并重新预览")
     with transaction(request.app.state.engine, write=True) as db:
         user, _, _ = check_session(request, db)
-        hits = matches(db, info, user.id)
+        hits = matches(db, info, user.id, choice.as_copy)
         if len(hits) > 1:
             changed()
         if hits and "digest" in hits[0].reasons:
@@ -224,13 +256,31 @@ def commit(
             m.dish.id for m in hits
         ]:
             changed()
+        if choice.as_copy and hits:
+            changed()
         stamp = now()
+        old = (
+            db.execute(
+                select(dishes).where(dishes.c.id == int(hits[0].dish.id))
+            ).first()
+            if hits
+            else None
+        )
         name = info.suggested_name
         values = {
             "name": name,
             "name_key": key(name),
             "updated_at": stamp,
             "updated_by": user.id,
+            **bundles.settings(
+                db,
+                request.app.state.settings,
+                user.id,
+                old,
+                packed,
+                choice.options,
+                stamp,
+            ),
         }
         if hits:
             target = hits[0].dish
@@ -242,7 +292,11 @@ def commit(
                 changed()
             dish_id = int(target.id)
             # A title-only import cannot replace an existing recipe or desync its H1.
-            if info.kind == "dish_only":
+            if name != target.name:
+                body = analyze(info, data, target.name, packed)
+                if info.kind == "invalid":
+                    changed()
+            if info.kind == "dish_only" or name != target.name:
                 values.update(name=target.name, name_key=key(target.name))
             db.execute(
                 dishes.update()
@@ -265,7 +319,13 @@ def commit(
             response.status_code = 201
         if info.kind == "recipe" or not hits:
             write_body(db, dish_id, body, info.preview, stamp)
-        attach_tags(db, dish_id, info.metadata, stamp)
+        if not hits or "tags" in choice.options.fields:
+            attach_tags(db, dish_id, info.metadata, stamp)
+        bundles.finish(db, dish_id, old, packed, choice.options, stamp)
+        info.metadata["_exchange"] = {
+            "package": packed.model_dump() if packed else None,
+            "action": "update" if hits else "create",
+        }
         original = db.scalar(
             imports.insert()
             .values(
@@ -275,7 +335,7 @@ def commit(
                 imported_by=user.id,
                 original_bytes=data,
                 content_digest=info.content_digest,
-                permalink=permalink(info),
+                permalink=None if choice.as_copy else permalink(info),
                 metadata_json=json.dumps(info.metadata),
                 history_json=json.dumps([h.model_dump() for h in info.history]),
             )
@@ -325,6 +385,7 @@ def records(
 
 
 def safe(name):
+    name = unicodedata.normalize("NFKC", name)
     value = re.sub(r'[\x00-\x1f\\/:*?"<>|]', "_", name).strip(" .")[:78] or "recipe"
     if re.match(r"(?i)^(con|prn|aux|nul|com\d|lpt\d)(\.|$)", value):
         value = "_" + value
@@ -369,8 +430,9 @@ def export(request: Request, selection: Export):
         transaction(request.app.state.engine) as db,
         zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive,
     ):
-        check_session(request, db)
-        used = {"readme.md"}
+        user, _, _ = check_session(request, db)
+        folders = []
+        used = {"readme.md", "manifest.json.md"}
         for i in ids:
             row = db.execute(
                 select(dishes.c.name, recipes.c.markdown)
@@ -381,12 +443,28 @@ def export(request: Request, selection: Export):
                 raise Problem(404, "not_found", "选中的菜品不存在")
             base = safe(row.name)
             filename = base + ".md"
+            suffix = 0
             while filename.casefold() in used:
-                base += "-" + i
+                suffix += 1
+                base = safe(row.name) + "-" + str(suffix)
                 filename = base + ".md"
             used.add(filename.casefold())
             data = (row.markdown or "# " + row.name + "\n").encode()
+            if selection.format == "package":
+                folders.append(base)
+                bundles.write_package(
+                    db, request.app.state.settings, user.id, archive, base, int(i), data
+                )
+                continue
             if len(ids) == 1:
                 return download(filename, data, "text/markdown")
             archive.writestr(filename, data)
+        if folders:
+            archive.writestr(
+                "manifest.json",
+                json.dumps(
+                    {"format": "table-for-two", "version": 1, "dishes": folders},
+                    ensure_ascii=False,
+                ),
+            )
     return download("table-for-two.zip", output.getvalue(), "application/zip")

@@ -84,8 +84,10 @@ def prepare():
 
     before = operations(old)
     assert len(before) == 40
-    assert before <= operations(new), before - operations(new)
-    print("All 40 batch 08 method/path pairs remain available.")
+    # W03 retires one Web-only operation. The Android client never used it.
+    retired = {("/api/v1/tags/{item_id}/merge", "post")}
+    assert before - operations(new) == retired, before - operations(new)
+    print("39 batch 08 operations remain available. Tag merge was retired in W03.")
 
 
 if __name__ == "__main__":

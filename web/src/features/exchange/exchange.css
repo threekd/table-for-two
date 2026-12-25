@@ -1,0 +1,518 @@
+.studio .x-dialog {
+  width: min(640px, 96vw);
+  max-width: 96vw;
+  max-height: 94dvh;
+  margin: auto;
+  padding: 0;
+  border: none;
+  border-radius: 19px;
+  background: #fffcf8;
+  color: #33231c;
+  box-shadow: 0 16px 60px #32201530;
+  text-align: left;
+  font:
+    15px/1.55 system-ui,
+    sans-serif;
+  overflow: hidden;
+  --orange: #ce4418;
+}
+.x-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.x-dialog::backdrop {
+  background: #251b1880;
+}
+.studio .x-dialog.x-wide {
+  width: min(1190px, 96vw);
+  height: min(860px, 91dvh);
+}
+.studio .x-dialog.x-export {
+  width: min(524px, 95vw);
+}
+.x-dialog :is(h2, h3, p, small, pre) {
+  margin: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  color: inherit;
+  letter-spacing: normal;
+}
+.x-dialog h2 {
+  font-size: 24px;
+  font-weight: 700;
+}
+.x-dialog h3 {
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 10px;
+}
+.x-dialog h3:not(:first-child) {
+  border-top: 1px solid var(--line);
+  padding-top: 19px;
+  margin-top: 14px;
+}
+.x-dialog small {
+  display: block;
+  color: #78685f;
+  font-weight: 400;
+  font-size: 13px;
+}
+.x-dialog p {
+  margin: 10px 0;
+}
+.x-dialog [role="alert"],
+.x-warn {
+  color: #ab421c;
+  padding: 6px 16px;
+  background: #ffefdd;
+}
+.x-dialog pre {
+  white-space: pre-wrap;
+  font: 14px/1.8 monospace;
+  padding: 12px;
+  background: #f7f3ed;
+}
+.x-dialog :is(label, a) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 14px;
+}
+.x-dialog a,
+.x-dialog a:hover,
+.x-drop + .x-line + button {
+  color: var(--orange);
+  text-decoration: none;
+}
+.x-dialog input:is([type="radio"], [type="checkbox"]) {
+  accent-color: var(--orange);
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  flex: none;
+  margin: 0;
+}
+.x-dialog input[type="text"] {
+  font: inherit;
+  min-width: 0;
+  flex: 1;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  padding: 7px;
+}
+.x-head,
+.x-foot,
+.x-line,
+.x-tabs,
+.x-file,
+.x-options,
+.x-package {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+}
+.x-dialog .x-head {
+  padding: 20px 26px 14px;
+}
+.x-head > span {
+  font-size: 14px;
+  border-radius: 24px;
+  padding: 3px 11px;
+  background: #f4eee8;
+}
+.x-head button:first-of-type,
+.x-line button:first-of-type,
+.x-foot > button:first-of-type {
+  margin-left: auto;
+}
+.x-dialog .x-foot {
+  padding: 16px 24px;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.x-foot > div {
+  max-width: 60%;
+  font-weight: 550;
+  font-size: 14px;
+}
+.x-dialog .x-foot .accent {
+  min-width: 105px;
+  background: var(--orange);
+  color: white;
+}
+.x-dialog .x-scroll {
+  overflow: auto;
+  padding: 6px 26px 16px;
+  overscroll-behavior: contain;
+}
+.x-drop {
+  padding: 34px 12px 24px;
+  text-align: center;
+  cursor: pointer;
+  border: 1.5px dashed #e77d48;
+  background: #fff4e9;
+  border-radius: 15px;
+}
+.x-drop.over {
+  background: #ffe4ce;
+}
+.x-drop p {
+  color: #75665e;
+  margin: 3px 0 14px;
+}
+.x-drop .accent {
+  padding: 11px 22px;
+}
+.x-folder {
+  position: relative;
+  width: 136px;
+  height: 85px;
+  margin: 24px auto 20px;
+  background: #ffd08d;
+  border: 2px solid #c17b37;
+  border-radius: 6px 10px 12px 12px;
+  transform: rotate(-4deg);
+  box-shadow: 0 6px 4px #cb892332;
+}
+.x-folder:before,
+.x-folder:after {
+  content: "";
+  position: absolute;
+  inset: -20px 10px 15px;
+  background: repeating-linear-gradient(#fffcf2 0 11px, #eddac4 11px 12px);
+  border: 1px solid #dba660;
+  border-radius: 6px;
+  transform: rotate(12deg);
+}
+.x-folder:after {
+  inset: 9px -4px -2px;
+  background: #ffe0a9;
+  transform: skew(-4deg);
+}
+.studio .x-folder svg {
+  position: relative;
+  width: 84px;
+  height: 63px;
+  margin-top: 12px;
+  z-index: 1;
+}
+.x-dialog .x-tabs {
+  border-bottom: 1px solid var(--line);
+  padding: 0 20px;
+  overflow-x: auto;
+  gap: 0;
+}
+.x-dialog .x-tabs button {
+  flex: 1;
+  white-space: nowrap;
+  border-radius: 0;
+  padding: 13px;
+  border-bottom: 3px solid transparent;
+  font-size: 15px;
+}
+.x-dialog .x-tabs button[aria-pressed="true"] {
+  color: var(--orange);
+  border-color: currentColor;
+}
+.x-tabs i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--dot);
+}
+.x-dialog [data-type] {
+  --dot: #91857d;
+  --tint: #eee9e4;
+  --ink: #60534b;
+}
+.x-dialog [data-type="1"] {
+  --dot: #6b9a30;
+  --tint: #e5f2d2;
+  --ink: #3c5c19;
+}
+.x-dialog [data-type="2"] {
+  --dot: #eca027;
+  --tint: #ffebc4;
+  --ink: #874d05;
+}
+.x-dialog [data-type="3"] {
+  --dot: #4699d6;
+  --tint: #dcecff;
+  --ink: #215991;
+}
+.x-dialog [data-type="4"] {
+  --dot: #db422e;
+  --tint: #ffe0db;
+  --ink: #a52e20;
+}
+.x-badge {
+  color: var(--ink);
+  background: var(--tint);
+  padding: 3px 10px;
+  font-size: 13px;
+  border-radius: 20px;
+  white-space: nowrap;
+  font-weight: 550;
+}
+.x-split {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 32% minmax(0, 1fr);
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+.x-files,
+.x-review {
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-width: 0;
+}
+.x-files {
+  border-right: 1px solid var(--line);
+  padding: 0 10px 12px;
+}
+.x-dialog .x-all {
+  position: sticky;
+  top: 0;
+  background: #fffcf8;
+  display: flex;
+  padding: 10px 12px;
+  gap: 10px;
+  z-index: 1;
+}
+.x-file {
+  padding: 0 4px 0 12px;
+  border-bottom: 1px solid var(--line);
+  gap: 7px;
+}
+.x-file.active {
+  background: #ffe9db;
+  border-radius: 10px;
+  border-bottom-color: transparent;
+}
+.x-dialog .x-file button:first-of-type {
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+  justify-content: space-between;
+  font-size: 16px;
+  padding: 13px 3px;
+  overflow-wrap: anywhere;
+}
+.x-dialog .x-remove {
+  opacity: 0;
+  padding: 4px;
+}
+.x-file:hover .x-remove,
+.x-file:focus-within .x-remove {
+  opacity: 1;
+}
+.x-review {
+  padding: 18px 24px;
+  overflow-wrap: anywhere;
+}
+.x-review .x-tabs {
+  padding: 0;
+  margin: 10px 0;
+}
+.x-review .x-tabs button {
+  flex: none;
+}
+.x-options {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.x-review .preview,
+.x-review .paper-scroll,
+.x-review .paper {
+  display: block;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  background: transparent;
+  max-width: none;
+  max-height: none;
+  box-shadow: none;
+  padding: 0;
+  border: none;
+}
+.x-review .preview :is(.tools, .paper-brand, h2) {
+  display: none;
+}
+.x-review .paper summary {
+  font-size: 19px;
+  background: linear-gradient(transparent 45%, #ffebd8 45%);
+  width: fit-content;
+}
+.x-package {
+  margin: 10px 0;
+}
+.x-package img {
+  width: 75px;
+  height: 60px;
+  object-fit: contain;
+}
+.x-diff {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 14px;
+  white-space: pre-wrap;
+}
+.x-diff > * {
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+.x-diff > b {
+  background: #f3ede6;
+  position: sticky;
+  top: 0;
+}
+.x-diff .minus {
+  background: #ffe2df;
+  color: #8d2916;
+}
+.x-diff .minus:before {
+  content: "−  ";
+}
+.x-diff .plus {
+  background: #e4f2d4;
+  color: #365c13;
+}
+.x-diff .plus:before {
+  content: "+  ";
+}
+.x-export label {
+  display: flex;
+  padding: 9px 10px;
+  font-size: 15px;
+}
+.x-export label > small,
+.x-format input {
+  margin-left: auto;
+}
+.x-export .x-format {
+  border: 1px solid #e1d6cc;
+  border-radius: 12px;
+  gap: 15px;
+  padding: 14px 17px;
+  margin-bottom: 10px;
+}
+.x-format:has(input:checked) {
+  background: #ffeddf;
+  border-color: var(--orange);
+}
+.x-format svg {
+  width: 26px;
+  height: 26px;
+}
+.x-dialog .x-format input[type="radio"] {
+  margin-left: auto;
+}
+.studio .x-dialog .x-review :is(.preview, .paper-scroll, .paper) {
+  display: block;
+  margin: 0;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  overflow: visible;
+  height: auto;
+  padding: 0 4px;
+  background: none;
+  box-shadow: none;
+  border: 0;
+}
+.studio .x-dialog .x-review .paper .groups.paired {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 22px;
+}
+.x-result {
+  text-align: center;
+  padding: 24px;
+}
+.x-result > svg {
+  width: 48px;
+  height: 48px;
+  color: #60863f;
+}
+.x-result .x-line {
+  margin-top: 24px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.x-result .x-line button:first-child {
+  margin-left: 0;
+}
+.studio .x-dialog.x-history {
+  margin: 0 0 0 auto;
+  height: 100dvh;
+  max-height: 100dvh;
+  width: min(480px, 100vw);
+  border-radius: 0;
+}
+.x-history .x-head {
+  border-bottom: 1px solid var(--line);
+}
+.x-record {
+  padding: 16px 0 18px 20px;
+  border-left: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.x-record > b:before {
+  content: "";
+  display: inline-block;
+  background: var(--orange);
+  border-radius: 50%;
+  width: 10px;
+  height: 10px;
+  margin: 0 16px 0 -26px;
+}
+.x-record summary,
+.x-review summary {
+  cursor: pointer;
+}
+@media (max-width: 840px) {
+  .x-split {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 32% minmax(0, 1fr);
+  }
+  .x-files {
+    border-bottom: 1px solid var(--line);
+  }
+  .x-dialog .x-remove {
+    opacity: 1;
+  }
+  .x-dialog .x-head,
+  .x-dialog .x-foot,
+  .x-review,
+  .x-dialog .x-scroll {
+    padding: 12px;
+  }
+  .x-dialog .x-tabs {
+    padding: 0;
+  }
+  .x-dialog .x-tabs button {
+    font-size: 13px;
+    padding: 9px;
+  }
+  .x-dialog h2 {
+    font-size: 19px;
+  }
+  .x-head,
+  .x-foot,
+  .x-line {
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .x-foot > div {
+    max-width: 100%;
+  }
+  .x-dialog .x-foot .accent {
+    min-width: auto;
+  }
+}

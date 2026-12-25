@@ -39,23 +39,18 @@ def test_organize(kitchen):
         c.patch("dishes/1/listing", json={"rev": 1, "is_listed": False}).status_code
         == 409
     )
+    move = {"rev": 2, "target_id": "2", "target_rev": 3}
     assert (
-        c.post(
-            "tags/1/merge", json={"rev": 1, "target_id": "2", "target_rev": 1}
-        ).status_code
-        == 409
+        c.post("categories/1/remove", json={**move, "target_rev": 1}).status_code == 409
     )
     assert c.get("dishes/1").json()["rev"] == 2
-    assert (
-        c.post(
-            "tags/1/merge", json={"rev": 1, "target_id": "2", "target_rev": 2}
-        ).json()["affected_count"]
-        == 1
-    )
-    assert c.post("categories/1/remove", json={"rev": 2}).json()["affected_count"] == 1
+    assert c.post("categories/1/remove", json=move).json()["affected_count"] == 1
+    assert c.post("tags/1/remove", json={"rev": 1}).json()["affected_count"] == 1
+    assert c.patch("tags/2", json={"rev": 2, "name": "C", "tone": 7}).status_code == 200
+    assert c.get("tags").json()[0]["tone"] == 7
     item = c.get("dishes/1").json()
     assert (
-        item["category"] is None
+        item["category"]["id"] == "2"
         and len(item["tags"]) == 1
         and item["rev"] == 4
         and item["is_listed"]
@@ -89,6 +84,8 @@ def test_media(kitchen, tmp_path):
     cutout = upload(picture("RGBA", "PNG"), "?transparent=true").json()
     assert cutout["mime_type"] == "image/png"
     url = "media/" + cover["id"] + "/content"
+    assert w.get("media/" + cover["id"]).json() == cover
+    assert c.get("media/" + cover["id"]).status_code == 404
     assert w.get(url + "?variant=original").content == jpeg
     assert c.get(url).status_code == 404
     data = {
@@ -150,3 +147,42 @@ def test_cleanup(kitchen, tmp_path, monkeypatch):
         assert phone.get("media/1/content").status_code == 200
     finally:
         engine.dispose()
+
+
+def test_library_batch(kitchen):
+    w, _, c = kitchen
+    for name in ["豆腐", "青菜"]:
+        c.post("tags", json={"name": name})
+        c.post("dishes", json={"markdown": "# " + name, "tag_ids": ["1"]})
+    body = {
+        "items": [{"id": "1", "rev": 1}, {"id": "2", "rev": 2}],
+        "change": {"action": "add", "tag_ids": ["2"]},
+    }
+    assert w.post("dishes/batch", json=body).status_code == 403
+    assert c.post("dishes/batch", json=body).json() == {
+        "affected_count": 1,
+        "conflicts": ["2"],
+    }
+    assert len(c.get("dishes/1").json()["tags"]) == 2
+    body["items"] = [{"id": "1", "rev": 2}]
+    body["change"]["action"] = "remove"
+    assert c.post("dishes/batch", json=body).json()["affected_count"] == 1
+    assert [t["id"] for t in c.get("dishes/1").json()["tags"]] == ["1"]
+    assert c.get("dishes/2").json()["rev"] == 1
+
+
+def test_flavor_conversion(kitchen):
+    from app.db.database import migrate
+
+    _, _, c = kitchen
+    c.post("tags", json={"name": "咸鲜"})
+    body = {"markdown": "# 小炒", "flavor": " 咸鲜 ", "tag_ids": ["1"]}
+    d = c.post("dishes", json=body).json()
+    assert d["flavor"] is None and [t["name"] for t in d["tags"]] == ["咸鲜"]
+    engine = c.app.state.engine
+    with engine.begin() as db:
+        db.exec_driver_sql("UPDATE dishes SET flavor='咸鲜'")
+    migrate(engine)
+    migrate(engine)
+    d = c.get("dishes/1").json()
+    assert d["rev"] == 2 and len(d["tags"]) == 1 and d["flavor"] is None

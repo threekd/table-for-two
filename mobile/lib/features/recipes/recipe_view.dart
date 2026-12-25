@@ -310,11 +310,8 @@ class _RecipeViewState extends State<RecipeView> {
               style: style.heading(17).copyWith(backgroundColor: style.marker),
             ),
           ),
-        if (dish.flavor != null || dish.tags.isNotEmpty)
-          Text(
-            [if (dish.flavor != null) dish.flavor!, ...dish.tags].join(' · '),
-            style: TextStyle(color: style.muted),
-          ),
+        if (dish.tags.isNotEmpty)
+          Text(dish.tags.join(' · '), style: TextStyle(color: style.muted)),
         if (dish.summary != null)
           Text(
             dish.summary!,

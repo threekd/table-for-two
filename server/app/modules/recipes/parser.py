@@ -105,7 +105,13 @@ def source(title, url):
     )
 
 
-def parse(markdown: str) -> Preview:
+def parse(markdown: str, lines: dict[str, int] | None = None) -> Preview:
+    """Optionally record 1-based source positions for the live editor only."""
+
+    def locate(key, line):
+        if lines is not None:
+            lines.setdefault(key, line)
+
     tokens = MarkdownIt("commonmark", {"html": False}).parse(markdown)
 
     content = Content()
@@ -137,6 +143,7 @@ def parse(markdown: str) -> Preview:
                             line=line,
                         )
                     )
+                locate("title", line)
                 name = heading
                 section = ""
                 continue
@@ -166,7 +173,9 @@ def parse(markdown: str) -> Preview:
             else:
                 section = "extra"
                 extra = Section(title=heading, markdown="")
+                locate(f"extra-{len(content.extra_sections)}", line)
                 content.extra_sections.append(extra)
+            locate(section, line)
             continue
         if t.type not in ("inline", "fence", "code_block") or (
             i and tokens[i - 1].type == "heading_open"
@@ -176,9 +185,14 @@ def parse(markdown: str) -> Preview:
         if not raw:
             continue
 
+        start = t.map[0] + 1
         if section == "ingredients":
             if not group.items:
+                locate(f"group-{len(content.ingredient_groups)}", line)
                 content.ingredient_groups.append(group)
+            locate(
+                f"item-{len(content.ingredient_groups) - 1}-{len(group.items)}", start
+            )
             group.items.append(ingredient(raw))
         elif section in ("steps", "preparation"):
             target = getattr(content, section)
@@ -186,6 +200,7 @@ def parse(markdown: str) -> Preview:
                 target[-1].text += "\n" + raw
             else:
                 title = re.match(r"^\*\*(.+?)\*\*\s*", raw)
+                locate(f"{section}-{len(target)}", start)
                 target.append(
                     Step(
                         title=title[1] if title else None,
@@ -194,6 +209,7 @@ def parse(markdown: str) -> Preview:
                 )
             previous_item = active_item
         elif section == "tips":
+            locate(f"tips-{len(content.tips)}", start)
             content.tips.append(raw)
         elif section == "sources":
             children = t.children or []
@@ -204,11 +220,13 @@ def parse(markdown: str) -> Preview:
                     title = children[pos + 1].content
                     link = source(title, url)
                     if link:
+                        locate(f"sources-{len(content.sources)}", start)
                         content.sources.append(link)
                         found = True
             if not found:
                 link = source(None, raw) if not re.search(r"\s", raw) else None
                 if link:
+                    locate(f"sources-{len(content.sources)}", start)
                     content.sources.append(link)
                 else:
                     issues.append(
@@ -220,6 +238,7 @@ def parse(markdown: str) -> Preview:
                     )
         else:
             if extra is None:
+                locate(f"extra-{len(content.extra_sections)}", start)
                 extra = Section(title=None, markdown="")
                 content.extra_sections.append(extra)
             extra.markdown = (extra.markdown + "\n" + raw).strip()

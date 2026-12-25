@@ -15,6 +15,7 @@ export type Content = {
   extra_sections: { title: string | null; markdown: string }[];
 };
 export type Preview = {
+  lines?: Record<string, number>;
   name: string | null;
   content: Content;
   issues: { message: string; severity: string; line: number | null }[];
@@ -24,6 +25,7 @@ export type Taxon = {
   id: string;
   name: string;
   rev: number;
+  tone?: number | null;
   dish_count?: number;
 };
 export type Media = {
@@ -47,6 +49,8 @@ export type Summary = {
   main_ingredients: string[];
   is_listed: boolean;
   has_steps: boolean;
+  ingredients: string[];
+  created_at: string;
   updated_at: string;
 };
 export type Dish = Summary & {

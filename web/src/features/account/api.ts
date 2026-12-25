@@ -102,3 +102,56 @@ export async function request<T>(
   if (!data) throw new Error("服务器响应异常");
   return data as T;
 }
+
+// XMLHttpRequest exposes actual multipart upload progress in desktop browsers.
+export async function uploadPhoto(
+  blob: Blob,
+  transparent: boolean,
+  csrf: string,
+  signal: AbortSignal,
+  onProgress: (percent: number) => void,
+) {
+  const started = epoch;
+  await checkInstance();
+  signal.throwIfAborted();
+  return new Promise<import("../editor/types").Media>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(
+      "POST",
+      "/api/v1/media" + (transparent ? "?transparent=true" : ""),
+    );
+    xhr.setRequestHeader("X-CSRF-Token", csrf);
+    xhr.responseType = "json";
+    xhr.timeout = 120000;
+    const cancel = () => xhr.abort();
+    signal.addEventListener("abort", cancel, { once: true });
+    xhr.onloadend = () => signal.removeEventListener("abort", cancel);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable)
+        onProgress(Math.floor((100 * e.loaded) / e.total));
+    };
+    xhr.onabort = () => reject(new DOMException("已取消上传", "AbortError"));
+    xhr.onerror = xhr.ontimeout = () =>
+      reject(Error("上传中断，请检查网络后重试"));
+    xhr.onload = () => {
+      if (
+        xhr.status === 401 &&
+        started === epoch &&
+        xhr.response?.code === "session_expired"
+      )
+        expired.dispatchEvent(new Event("expired"));
+      if (xhr.status !== 201 || !xhr.response?.id || started !== epoch)
+        reject(
+          new ApiError(xhr.status, xhr.response?.message ?? "上传失败，请重试"),
+        );
+      else resolve(xhr.response);
+    };
+    const form = new FormData();
+    form.append(
+      "file",
+      blob,
+      blob.type === "image/png" ? "dish.png" : "dish.webp",
+    );
+    xhr.send(form);
+  });
+}

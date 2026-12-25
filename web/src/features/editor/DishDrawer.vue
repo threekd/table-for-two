@@ -1,184 +1,261 @@
 <script setup lang="ts">
-import { ref, onMounted } from "vue";
-import { ImagePlus, X, Upload, Check } from "@lucide/vue";
-import type { Options, Media } from "./types";
-import { picture, type Settings } from "./settings";
-import { request } from "../account/api";
-const props = defineProps<{
+import Picker from "../library/Picker.vue";
+import Popup from "../library/Popup.vue";
+import { tint } from "../library/catalog";
+import { computed, ref, onMounted, shallowRef } from "vue";
+import { X, Eye, Pencil, Plus, ChevronDown } from "@lucide/vue";
+import type { Options, Taxon } from "./types";
+import type { Settings } from "./settings";
+import PhotoSlots from "./images/PhotoSlots.vue";
+import DishShowcase from "./images/DishShowcase.vue";
+import type { SavedPhotos } from "./images/image";
+import "./images/photos.css";
+const p = defineProps<{
   options: Options;
   csrf: string;
   name: string;
   initial: Settings;
+  ingredients: string[];
+  hasSteps: boolean;
+  quick?: boolean;
+  saving?: boolean;
+  failure?: string;
 }>();
-const emit = defineEmits<{ cancel: []; apply: [Settings] }>();
-const fields = ref({ ...props.initial, tag_ids: [...props.initial.tag_ids] });
+const emit = defineEmits<{
+  created: [keyof Options, Taxon];
+  cancel: [];
+  apply: [Settings, SavedPhotos];
+  rename: [];
+}>();
+const fields = ref({ ...p.initial, tag_ids: [...p.initial.tag_ids] });
+const photos = shallowRef<SavedPhotos>({});
 const root = ref<HTMLDialogElement>(),
-  busy = ref(""),
-  error = ref("");
-const pictures = [
-  { key: "cover_id", label: "菜品封面" },
-  { key: "cutout_id", label: "透明图" },
-] as const;
-async function upload(e: Event, key: (typeof pictures)[number]["key"]) {
-  const input = e.target as HTMLInputElement,
-    file = input.files?.[0];
-  if (!file || busy.value) return;
-  input.value = "";
-  busy.value = key;
-  error.value = "";
-  try {
-    if (file.size > 15 * 1024 * 1024) throw Error("图片不能超过 15 MiB");
-    const body = new FormData();
-    body.append("file", file);
-    const data = await request<Media>(
-      "media" + (key === "cutout_id" ? "?transparent=true" : ""),
-      "POST",
-      body,
-      props.csrf,
-    );
-    fields.value[key] = data.id;
-  } catch (e) {
-    error.value = (e as Error).message;
-  } finally {
-    busy.value = "";
+  busy = ref(false),
+  creating = ref(false),
+  pending = ref(false),
+  panel = ref(""),
+  anchor = ref<HTMLElement>(),
+  choice = ref<string[]>([]);
+const category = computed(
+  () =>
+    p.options.categories.find((t) => t.id === fields.value.category_id)?.name ??
+    "未分类",
+);
+const tags = computed(() =>
+  p.options.tags.filter((t) => fields.value.tag_ids.includes(t.id)),
+);
+const dirty = computed(
+  () =>
+    JSON.stringify(fields.value) !== JSON.stringify(p.initial) || pending.value,
+);
+function open(name: string, e?: Event) {
+  anchor.value = e?.currentTarget as HTMLElement | undefined;
+  choice.value =
+    name === "所属分类"
+      ? fields.value.category_id
+        ? [fields.value.category_id]
+        : []
+      : [...fields.value.tag_ids];
+  panel.value = name;
+}
+function close(rename = false) {
+  if (p.saving || creating.value) return;
+  if (busy.value || dirty.value) {
+    open(rename ? "返回编辑菜名？" : "放弃本次修改？");
+    return;
   }
+  if (rename) emit("rename");
+  else emit("cancel");
 }
 function apply() {
-  if (busy.value) return;
-  const missingCategory =
+  if (busy.value || creating.value || p.saving || pending.value) return;
+  const ids = tags.value.map((t) => t.id);
+  const missing =
     fields.value.category_id &&
-    !props.options.categories.some((t) => t.id === fields.value.category_id);
-  const missingTags = fields.value.tag_ids.some(
-    (id) => !props.options.tags.some((t) => t.id === id),
-  );
+    !p.options.categories.some((t) => t.id === fields.value.category_id);
   if (
-    (missingCategory || missingTags) &&
+    (missing || ids.length !== fields.value.tag_ids.length) &&
     !confirm("原分类或标签已不可用，确认移除失效的关联吗？")
   )
     return;
-  if (
-    fields.value.category_id &&
-    !props.options.categories.some((t) => t.id === fields.value.category_id)
-  )
-    fields.value.category_id = null;
-  fields.value.tag_ids = fields.value.tag_ids.filter((id) =>
-    props.options.tags.some((t) => t.id === id),
+  emit(
+    "apply",
+    {
+      ...fields.value,
+      category_id: missing ? null : fields.value.category_id,
+      tag_ids: fields.value.tag_ids.filter((id) => ids.includes(id)),
+    },
+    photos.value,
   );
-  emit("apply", fields.value);
 }
-onMounted(() => root.value?.showModal());
+onMounted(() => root.value!.showModal());
 </script>
 <template>
   <dialog
-    class="drawer"
+    class="drawer dish-settings"
     ref="root"
-    @cancel.prevent="emit('cancel')"
+    @cancel.prevent="close()"
+    @click.self="$event.clientX < root!.getBoundingClientRect().left && close()"
     aria-label="菜品设置"
+    @dragover.prevent
+    @drop.prevent
   >
-    <header>
-      <h1>菜品设置</h1>
-      <button aria-label="关闭设置" @click="emit('cancel')"><X /></button>
-    </header>
-    <div class="drawer-body">
-      <div class="field photos">
-        <b>菜品图片</b>
-        <div class="photo-pair">
-          <div v-for="p in pictures" :key="p.key">
-            <div class="tile" :class="{ alpha: p.key === 'cutout_id' }">
-              <a
-                v-if="fields[p.key]"
-                :href="picture(fields[p.key]!, true)"
-                target="_blank"
-                rel="noopener"
-                ><img :src="picture(fields[p.key]!)" :alt="p.label"
-              /></a>
-              <ImagePlus v-else />
-              <button
-                v-if="fields[p.key]"
-                :title="'移除' + p.label"
-                @click="fields[p.key] = null"
-              >
-                <X />
-              </button>
-            </div>
-            <label class="upload"
-              ><Upload />{{ busy === p.key ? "上传中…" : p.label
-              }}<input
-                type="file"
-                :aria-label="'上传' + p.label"
-                accept="image/png,image/jpeg,image/webp"
-                :disabled="!!busy"
-                @change="upload($event, p.key)"
-            /></label>
-          </div>
-        </div>
+    <div class="modal-heading">
+      <div>
+        <strong>菜品设置</strong
+        ><button title="编辑菜名" @click="close(true)">
+          {{ name || "未命名菜品" }}<Pencil />
+        </button>
       </div>
-      <p role="alert" v-if="error">{{ error }}</p>
-      <label class="field"
-        ><b>菜品名称</b
-        ><input readonly :value="name" placeholder="取自正文一级标题"
-      /></label>
-      <label class="field"
-        ><b>所属分类</b
-        ><select v-model="fields.category_id" aria-label="所属分类">
-          <option :value="null">未分类</option>
-          <option v-for="t in options.categories" :key="t.id" :value="t.id">
-            {{ t.name }}
-          </option>
-        </select></label
-      >
-      <div class="field">
-        <b>标签</b>
-        <div class="tag-pick">
-          <span v-if="!options.tags.length">可在「分类与标签」页新建</span>
-          <label
-            v-for="t in options.tags"
-            :key="t.id"
+      <button aria-label="关闭设置" @click="close()"><X /></button>
+    </div>
+    <div class="drawer-body" :inert="saving">
+      <div class="line">
+        <h2>菜品图片</h2>
+        <button @click="open('预览')"><Eye />查看预览</button>
+      </div>
+      <PhotoSlots
+        v-model="photos"
+        :fields="fields"
+        :csrf="csrf"
+        :blocked="!!saving || !!panel || pending"
+        @busy="busy = $event"
+        @dirty="pending = $event"
+        @change="(key, id) => (fields[key] = id)"
+      />
+      <div class="settings-main">
+        <h2>基本信息</h2>
+        <b>所属分类</b>
+        <button
+          class="bordered category-pick"
+          aria-label="所属分类"
+          @click="open('所属分类', $event)"
+        >
+          {{ category }}<ChevronDown />
+        </button>
+        <b>菜品标签</b>
+        <div class="chosen">
+          <button
             class="pill"
-            :class="{ picked: fields.tag_ids.includes(t.id) }"
+            v-for="t in tags"
+            :key="t.id"
+            :style="tint(t)"
+            :title="'移除标签 ' + t.name"
+            @click="fields.tag_ids = fields.tag_ids.filter((id) => id !== t.id)"
           >
-            <input
-              type="checkbox"
-              v-model="fields.tag_ids"
-              :value="t.id"
-            /><Check v-if="fields.tag_ids.includes(t.id)" />{{ t.name }}</label
-          >
+            {{ t.name }}<X />
+          </button>
+          <button class="add-tag" @click="open('菜品标签', $event)">
+            <Plus />标签
+          </button>
+        </div>
+        <label
+          ><b>菜品简介</b
+          ><textarea
+            v-model="fields.summary"
+            maxlength="2000"
+            rows="3"
+            placeholder="介绍一下这道菜，或者写点你想说的话……"
+          />
+        </label>
+        <div class="line">
+          <small>建议 50 字以内</small
+          ><small>{{ fields.summary?.length ?? 0 }}/2000</small>
         </div>
       </div>
-      <label class="field"
-        ><b>口味</b
-        ><input
-          v-model="fields.flavor"
-          list="flavors"
-          maxlength="100"
-          placeholder="如家常、酸甜"
-        /><datalist id="flavors">
-          <option
-            v-for="t in ['家常', '清淡', '酸甜', '香辣', '咸鲜']"
-            :key="t"
-          >
-            {{ t }}
-          </option>
-        </datalist></label
-      >
-      <label class="field"
-        ><b>菜品简介</b
-        ><textarea
-          v-model="fields.summary"
-          maxlength="2000"
-          rows="3"
-          placeholder="这道菜有什么特点？"
-        />
-      </label>
       <label class="line toggle"
-        ><strong>上架到菜单</strong
+        ><strong>上架到菜单<small>上架后可以在手机菜单中点选</small></strong
         ><input type="checkbox" role="switch" v-model="fields.is_listed"
       /></label>
-      <p>点击完成后，保存菜谱才会生效。</p>
+      <small v-if="fields.is_listed && !hasSteps"
+        >当前尚未填写做法，仍可正常点单。</small
+      >
     </div>
+    <p v-if="failure" role="alert">{{ failure }}</p>
     <footer class="line">
-      <button class="bordered" @click="emit('cancel')">取消</button
-      ><button class="accent" @click="apply" :disabled="!!busy">完成</button>
+      <small v-if="!quick">随菜谱一起保存</small>
+      <button class="bordered" :disabled="saving || creating" @click="close()">
+        取消
+      </button>
+      <button
+        class="accent"
+        @click="apply"
+        :disabled="busy || pending || saving || creating"
+      >
+        {{ quick ? "保存修改" : "完成" }}
+      </button>
     </footer>
+    <DishShowcase
+      v-if="panel === '预览'"
+      :fields="fields"
+      :name="name"
+      :category="category"
+      :tags="tags"
+      :ingredients="ingredients"
+      @close="panel = ''"
+    />
+    <Popup
+      v-else-if="panel"
+      :key="panel"
+      :title="panel"
+      :anchor="anchor"
+      :busy="creating"
+      :dirty="panel === '菜品标签' && choice.join() !== fields.tag_ids.join()"
+      @close="panel = ''"
+    >
+      <template v-if="anchor">
+        <Picker
+          v-if="panel === '所属分类'"
+          category
+          :items="options.categories"
+          :csrf="csrf"
+          v-model="choice"
+          @busy="creating = $event"
+          @created="emit('created', 'categories', $event)"
+          @choose="
+            fields.category_id = choice[0] ?? null;
+            panel = '';
+          "
+        />
+        <template v-else>
+          <Picker
+            :items="options.tags"
+            :csrf="csrf"
+            v-model="choice"
+            @busy="creating = $event"
+            @created="emit('created', 'tags', $event)"
+            inline
+          />
+          <div class="actions">
+            <button :disabled="creating" @click="panel = ''">取消</button
+            ><button
+              :disabled="creating"
+              class="accent"
+              @click="
+                fields.tag_ids = choice;
+                panel = '';
+              "
+            >
+              完成
+            </button>
+          </div></template
+        >
+        <small>新增项立即共享，关联随菜品保存。</small>
+      </template>
+      <template v-else
+        ><p>关闭将放弃抽屉中未确认的修改{{ busy ? "并中止当前上传" : "" }}。</p>
+        <div class="actions">
+          <button
+            class="danger"
+            @click="
+              panel === '返回编辑菜名？' ? emit('rename') : emit('cancel')
+            "
+          >
+            放弃修改
+          </button>
+          <button class="accent" @click="panel = ''">继续编辑</button>
+        </div></template
+      >
+    </Popup>
   </dialog>
 </template>

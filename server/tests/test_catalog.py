@@ -97,7 +97,7 @@ def test_examples_after_upgrade(kitchen):
         actual = response.json()
         if status == 201:
             assert phone.get("dishes/" + actual["id"]).json() == actual
-            actual["updated_at"] = "2026-01-01T00:00:00Z"
+            actual["created_at"] = actual["updated_at"] = "2026-01-01T00:00:00Z"
         else:
             actual["request_id"] = "example"
         path = root / "contracts" / f"{filename}.json"
@@ -118,3 +118,18 @@ def test_markdown():
         and len(result.content.steps) == 6
         and len(result.content.tips) == 4
     )
+
+
+def test_editor_source_positions(kitchen):
+    web, h, _ = kitchen
+    draft = {
+        "markdown": "# 汤\n## 食材\n### 主料\n- 水 1L\n### 调料\n- 盐\n## 做法\n1. **烧开** 加水\n\n   等待\n2. 加盐\n## 参考资料\n- [来源](https://example.org/)"
+    }
+    plain = web.post("recipe-previews", headers=h, json=draft).json()
+    mapped = web.post(
+        "recipe-previews", headers=h, json={**draft, "include_lines": True}
+    ).json()
+    lines = mapped.pop("lines")
+    assert mapped == plain
+    assert lines["title"] == 1 and lines["group-1"] == 5 and lines["item-1-0"] == 6
+    assert lines["steps-0"] == 8 and lines["steps-1"] == 11 and lines["sources-0"] == 13

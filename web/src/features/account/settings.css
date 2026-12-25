@@ -1,0 +1,588 @@
+.studio .member-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 46px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #ffead5;
+  color: #eb8242;
+}
+.studio .member-avatar.rose {
+  background: #ffe4e1;
+  color: #e27487;
+}
+.studio .member-avatar :is(img, svg) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: cover;
+}
+.studio .user .member-avatar {
+  width: 38px;
+}
+.studio .user[aria-expanded="true"] {
+  background: #ffecdd;
+}
+.studio .user[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+.studio .pop-body:has(> .account) {
+  width: min(263px, 94vw);
+}
+.studio .library .account {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  align-items: stretch;
+  gap: 3px;
+}
+.acct-identity,
+.acct-head,
+.acct-actions,
+.acct-locked,
+.acct-item,
+.acct-name,
+.acct-picture,
+.acct-banner,
+.acct-link,
+.acct-info,
+.acct-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.acct-identity {
+  padding: 7px 9px 14px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 5px;
+}
+.acct-identity small,
+.acct-panel small {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  color: #77685e;
+  line-height: 1.6;
+}
+.studio .account > button {
+  justify-content: flex-start;
+  padding: 11px 12px;
+  font-size: 15px;
+  gap: 12px;
+}
+.studio .account > button:hover {
+  background: #ffeddf;
+  color: #b93811;
+}
+.studio .account button > svg + svg {
+  margin-left: auto;
+  width: 16px;
+}
+.studio .account > button:nth-last-of-type(-n + 2) {
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.studio :is(.acct-logout, .acct-danger),
+.studio .acct-panel [role="alert"] {
+  color: #ad361b;
+}
+.studio .acct-panel,
+.studio .acct-sub {
+  background: #fffdfa;
+  border: 0;
+  padding: 0;
+  color: #33231d;
+  width: min(920px, 96vw);
+  height: min(640px, 93dvh);
+  max-width: 96vw;
+  max-height: 94dvh;
+  margin: auto;
+  border-radius: 20px;
+  text-align: left;
+  font-size: 15px;
+  line-height: 1.55;
+  overflow: hidden;
+  box-shadow: 0 18px 60px #32190530;
+}
+.studio .acct-panel[open],
+.studio .acct-sub[open],
+.acct-main {
+  display: flex;
+  flex-direction: column;
+}
+.studio .acct-panel::backdrop {
+  background: #20161170;
+}
+.studio .acct-panel dialog::backdrop {
+  background: #2517103f;
+}
+.acct-head {
+  justify-content: space-between;
+  padding: 14px 28px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.studio .acct-panel :is(h2, h3) {
+  margin: 0;
+  color: #321e16;
+  font-size: 23px;
+  font-weight: 700;
+  line-height: 1.45;
+  letter-spacing: 0;
+}
+.studio .acct-head h2 {
+  font-size: 25px;
+}
+.acct-head button svg {
+  width: 23px;
+  height: 23px;
+}
+.acct-layout {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  min-height: 0;
+  flex: 1;
+}
+.acct-nav {
+  display: flex;
+  flex-direction: column;
+  padding: 22px 14px;
+  gap: 5px;
+  background: #fff8ef;
+  border-right: 1px solid var(--line);
+  overflow: auto;
+}
+.acct-nav small {
+  margin: 0 12px 6px;
+}
+.acct-nav button + small {
+  margin-top: 20px;
+}
+.studio .acct-nav button {
+  flex: none;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 10px 14px;
+  font-size: 16px;
+}
+.studio .acct-nav button:last-child {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.studio .acct-nav [aria-pressed="true"] {
+  color: #c34014;
+  background: #ffe7d5;
+}
+.acct-main {
+  min-width: 0;
+  min-height: 0;
+  background: white;
+}
+.acct-content,
+.acct-subbody {
+  padding: 22px 32px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.acct-content {
+  flex: 1;
+}
+.acct-title {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+}
+.acct-title button {
+  float: right;
+}
+.acct-panel .acct-title p {
+  margin-top: 3px;
+}
+.acct-picture {
+  gap: 24px;
+  padding: 0 10px 6px;
+  border-radius: 14px;
+}
+.acct-picture.hover {
+  background: var(--peach);
+}
+.studio .acct-picture .member-avatar {
+  width: 116px;
+}
+.acct-picture small,
+.acct-row small {
+  margin-top: 6px;
+}
+.acct-row {
+  display: grid;
+  grid-template-columns: 108px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+  margin: 18px 0;
+  font-weight: 600;
+}
+.acct-row > div,
+.acct-row > span {
+  font-weight: 400;
+}
+.acct-locked,
+.acct-panel
+  input:not([type="file"], [type="checkbox"], [type="range"], [type="hidden"]),
+.studio .acct-zone > button {
+  display: flex;
+  background: white;
+  border-radius: 9px;
+  width: 100%;
+  min-width: 0;
+  height: 41px;
+  padding: 8px 12px;
+  border: 1px solid #ded3c9;
+  color: inherit;
+  font: inherit;
+  font-weight: 400;
+}
+.acct-panel input:focus-visible {
+  outline: 2px solid #e58560;
+}
+.acct-locked,
+.acct-panel input[readonly]:not(.acct-link input) {
+  background: #f6f3f0;
+  color: #594a42;
+}
+.acct-panel .acct-locked input[readonly] {
+  border: 0;
+  background: none;
+  padding: 0;
+}
+.acct-locked :is(button, svg),
+.acct-zone svg:last-child {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.studio .acct-locked button {
+  padding: 4px;
+}
+.acct-password,
+.acct-zone {
+  position: relative;
+}
+.acct-panel .acct-password input[id] {
+  padding-right: 46px;
+}
+.acct-password button {
+  position: absolute;
+  right: 2px;
+  top: 2px;
+}
+.acct-actions {
+  flex: none;
+  padding: 14px 26px;
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+  background: #fffdfa;
+}
+.studio .acct-actions button {
+  min-width: 96px;
+}
+.studio .acct-panel .accent {
+  background: #d94818;
+  color: #fff;
+}
+.studio .acct-panel .accent:hover {
+  background: #b53c13;
+}
+.acct-panel button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.acct-banner {
+  padding: 9px 22px;
+  background: #fff3e5;
+  border-radius: 13px;
+  gap: 20px;
+  margin-bottom: 22px;
+}
+.acct-banner strong {
+  font-size: 19px;
+}
+.studio .acct-banner svg,
+.studio .acct-invite > svg,
+.studio .acct-brand svg {
+  width: 106px;
+  height: auto;
+  display: block;
+}
+.acct-banner small {
+  font-size: 15px;
+}
+.studio .acct-zone > button {
+  justify-content: flex-start;
+}
+.acct-zone-list {
+  z-index: 3;
+  position: absolute;
+  bottom: calc(100% + 4px);
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px;
+  background: white;
+  box-shadow: 0 9px 30px #44241327;
+}
+.acct-zone-list > div {
+  max-height: min(17vh, 145px);
+  overflow: auto;
+}
+.studio .acct-zone-list button {
+  display: flex;
+  text-align: left;
+  width: 100%;
+  justify-content: flex-start;
+  font-size: 13px;
+}
+.acct-zone-list small {
+  white-space: nowrap;
+  margin: 0 0 0 auto;
+}
+.acct-zone-list [aria-pressed="true"] {
+  color: var(--rust);
+  background: var(--peach);
+}
+.acct-message,
+.acct-info {
+  padding: 10px 14px;
+  background: #fff5e9;
+  border-radius: 10px;
+  font-size: 14px;
+}
+.acct-message {
+  margin: 12px 22px 0;
+}
+.acct-panel [role="status"] {
+  color: #517737;
+}
+.acct-info {
+  margin: 14px 0;
+  align-items: flex-start;
+}
+.studio .acct-panel h3 {
+  font-size: 18px;
+  margin: 18px 0 10px;
+}
+.acct-panel h3 small {
+  display: inline;
+  margin-left: 5px;
+}
+.acct-list {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.acct-item {
+  padding: 11px 16px;
+}
+.acct-item + .acct-item {
+  border-top: 1px solid var(--line);
+}
+.acct-item > div:not(.member-avatar) {
+  flex: 1;
+  min-width: 0;
+}
+.acct-item > button {
+  flex: none;
+}
+.acct-name {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.acct-badge {
+  display: inline-block;
+  font-size: 13px;
+  padding: 2px 10px;
+  color: #644370;
+  background: #f2e6f6;
+  border-radius: 24px;
+  white-space: nowrap;
+}
+.acct-badge.gold {
+  background: #ffebc4;
+  color: #764519;
+}
+.acct-badge.green {
+  background: #e3efd6;
+  color: #476325;
+}
+.acct-badge.grey {
+  background: #f1eee9;
+  color: #756a60;
+}
+.acct-badge.mine {
+  background: #ffe8da;
+  color: #874626;
+}
+.studio .acct-more {
+  display: flex;
+  margin: 6px auto;
+}
+.studio .acct-sub {
+  width: min(450px, 94vw);
+  height: fit-content;
+  background: white;
+}
+.acct-sub .acct-head h2 {
+  font-size: 21px;
+}
+.acct-subbody {
+  padding: 16px 26px;
+}
+.acct-subbody small,
+.acct-subbody label {
+  display: block;
+  margin-top: 12px;
+}
+.acct-invite,
+.acct-brand {
+  text-align: center;
+}
+.studio .acct-invite > svg,
+.studio .acct-brand svg {
+  margin: auto;
+}
+.acct-brand {
+  margin: 32px 0;
+}
+.studio .acct-invite h3 {
+  margin: 6px 0 9px;
+  font-size: 20px;
+}
+.acct-invite img {
+  width: min(192px, 25dvh);
+  display: block;
+  margin: 0 auto 6px;
+  border: 1px solid #c8b6a6;
+  border-radius: 12px;
+}
+.acct-or {
+  margin: 8px 0;
+  font-size: 13px;
+  color: #897a6c;
+}
+.acct-or:before,
+.acct-or:after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: var(--line);
+}
+.acct-link {
+  margin-top: 5px;
+}
+.acct-link button {
+  flex: none;
+}
+.acct-sub .acct-danger {
+  margin-right: auto;
+}
+.acct-sub .acct-info {
+  font-size: 13px;
+  margin-bottom: 0;
+}
+.studio .avatar-crop .crop-box {
+  border-radius: 50%;
+  background: none;
+}
+.avatar-crop .crop-box i {
+  display: none;
+}
+.studio .avatar-crop .crop-options canvas {
+  border-radius: 50%;
+  width: 96px;
+  height: 96px;
+}
+.studio .avatar-crop .crop-options canvas.mini-avatar {
+  width: 40px;
+  height: 40px;
+}
+@media (max-width: 720px) {
+  .acct-layout {
+    display: flex;
+    flex-direction: column;
+  }
+  .acct-main {
+    flex: 1;
+  }
+  .acct-nav {
+    flex-direction: row;
+    flex: none;
+    padding: 6px 9px;
+    gap: 4px;
+  }
+  .studio .acct-nav button {
+    padding: 8px;
+    font-size: 14px;
+  }
+  .studio .acct-nav button:last-child {
+    margin: 0;
+    border: none;
+  }
+  .acct-nav small,
+  .acct-nav svg {
+    display: none;
+  }
+  .acct-content,
+  .acct-subbody {
+    padding: 15px;
+  }
+  .acct-head,
+  .acct-actions {
+    padding: 10px 15px;
+  }
+  .acct-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+    margin: 13px 0;
+  }
+  .acct-picture {
+    gap: 12px;
+    padding: 0;
+  }
+  .studio .acct-picture .member-avatar {
+    width: 74px;
+  }
+  .acct-banner {
+    padding: 10px;
+    gap: 8px;
+  }
+  .studio .acct-banner svg {
+    width: 72px;
+  }
+  .acct-item {
+    padding: 10px 7px;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+  .acct-item .member-avatar {
+    width: 36px;
+  }
+  .acct-name {
+    gap: 5px;
+  }
+  .studio .acct-item button {
+    padding: 6px;
+  }
+  .acct-zone-list {
+    max-height: 240px;
+    overflow: auto;
+  }
+  .acct-title button {
+    float: none !important;
+  }
+  .studio .acct-title .accent {
+    float: right !important;
+  }
+}

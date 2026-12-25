@@ -175,12 +175,17 @@ try {
   });
   const page = await browser.newPage();
   await page.goto(origin);
-  await page.getByLabel("初始化码").fill(code);
+  await page.getByLabel("初始化码", { exact: true }).fill(code);
   await page.getByLabel("餐桌名称").fill("发布演练");
+  await page.getByRole("button", { name: "下一步" }).click();
   await page.getByLabel("用户名").fill("chef");
-  await page.getByLabel("设置密码").fill(pwd);
+  await page.getByLabel("设置密码", { exact: true }).fill(pwd);
+  await page.getByLabel("确认密码", { exact: true }).fill(pwd);
   await page.getByRole("button", { name: "创建餐桌" }).click();
-  await page.getByText("邀请加入餐桌").click();
+  await page.getByLabel("账号菜单").click();
+  await page.getByRole("button", { name: "家庭管理", exact: true }).click();
+  await page.getByRole("button", { name: "家庭成员", exact: true }).click();
+  await page.getByRole("button", { name: "邀请成员", exact: true }).click();
   const link = await page.getByLabel("邀请链接").inputValue();
   token = (
     await api(

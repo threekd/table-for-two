@@ -2,15 +2,17 @@ from typing import Annotated
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import func, select
-from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy import Column, Integer, MetaData, func, select
 
 from app.db.database import transaction
-from app.db.schema_002 import categories, dish_tags, dishes, tags
+from app.db.schema_002 import categories, dish_tags, dishes
+from app.db.schema_002 import tags as original_tags
 from app.modules.identity.models import Input
 from app.modules.identity.routes import check_session
 from app.modules.identity.security import Problem, key, now
 
+tags = original_tags.to_metadata(MetaData())
+tags.append_column(Column("tone", Integer))
 router = APIRouter()
 Id = Annotated[str, StringConstraints(pattern=r"^[1-9][0-9]{0,17}$")]
 
@@ -19,6 +21,7 @@ class Taxon(BaseModel):
     id: str
     name: str
     rev: int
+    tone: int | None = None
     position: int | None = None
 
 
@@ -27,6 +30,7 @@ class Counted(Taxon):
 
 
 class Name(Input):
+    tone: int | None = Field(None, ge=0, le=7)
     name: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
     ]
@@ -48,7 +52,7 @@ class Order(Input):
     items: list[Position]
 
 
-class Merge(Revision):
+class Transfer(Revision):
     target_id: Id
     target_rev: int = Field(ge=1)
 
@@ -57,14 +61,11 @@ class Affected(BaseModel):
     affected_count: int
 
 
-class Merged(Affected):
-    tag: Taxon
-
-
 def taxon(row):
     return Taxon(
         id=str(row.id),
         name=row.name,
+        tone=getattr(row, "tone", None),
         rev=row.rev,
         position=getattr(row, "position", None),
     )
@@ -115,6 +116,10 @@ def store(request, table, data, i=None):
                 )
         else:
             stmt = table.update().where(table.c.id == i).values(rev=data.rev + 1)
+        if data.tone is not None:
+            if table is categories:
+                raise Problem(422, "validation_failed", "分类不支持颜色")
+            stmt = stmt.values(tone=data.tone)
         return taxon(
             db.execute(
                 stmt.values(name=data.name, name_key=k, updated_at=stamp).returning(
@@ -147,7 +152,9 @@ def register(table):
         return store(request, table, data, int(item_id))
 
     @router.post(path + "/{item_id}/remove", name="remove_" + table.name)
-    def remove(request: Request, item_id: Id, data: Revision) -> Affected:
+    def remove(request: Request, item_id: Id, data: Transfer | Revision) -> Affected:
+        if table is tags and isinstance(data, Transfer):
+            raise Problem(422, "validation_failed", "标签不支持转移")
         return change(request, table, int(item_id), data)
 
 
@@ -178,39 +185,21 @@ def change(request, table, i, data):
             rev=dishes.c.rev + 1, updated_at=stamp, updated_by=user.id
         )
         if table is categories:
+            target = None
+            if isinstance(data, Transfer):
+                target = int(data.target_id)
+                if target == i:
+                    raise Problem(422, "validation_failed", "请选择其他分类")
+                check(db, categories, target, data.target_rev)
             count = db.execute(
-                stmt.where(dishes.c.category_id == i).values(category_id=None)
+                stmt.where(dishes.c.category_id == i).values(category_id=target)
             ).rowcount
         else:
             related = select(dish_tags.c.dish_id).where(dish_tags.c.tag_id == i)
             count = db.execute(stmt.where(dishes.c.id.in_(related))).rowcount
-            if isinstance(data, Merge):
-                target = int(data.target_id)
-                if i == target:
-                    raise Problem(422, "validation_failed", "请选择其他标签")
-                check(db, tags, target, data.target_rev)
-                for dish_id in db.scalars(related).all():
-                    db.execute(
-                        insert(dish_tags)
-                        .values(dish_id=dish_id, tag_id=target, created_at=stamp)
-                        .on_conflict_do_nothing()
-                    )
-                merged = db.execute(
-                    tags.update()
-                    .where(tags.c.id == target)
-                    .values(rev=data.target_rev + 1, updated_at=stamp)
-                    .returning(tags)
-                ).one()
             db.execute(dish_tags.delete().where(dish_tags.c.tag_id == i))
         db.execute(table.delete().where(table.c.id == i))
-        if isinstance(data, Merge):
-            return Merged(affected_count=count, tag=taxon(merged))
         return Affected(affected_count=count)
-
-
-@router.post("/tags/{item_id}/merge")
-def merge(request: Request, item_id: Id, data: Merge) -> Merged:
-    return change(request, tags, int(item_id), data)
 
 
 register(categories)

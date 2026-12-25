@@ -6,6 +6,8 @@ from alembic.config import Config
 from sqlalchemy import URL, create_engine, event
 from sqlalchemy.orm import Session
 
+from app.db.flavors import convert_flavors
+
 
 def database(path: Path):
     engine = create_engine(
@@ -35,3 +37,5 @@ def migrate(engine, revision="head"):
         connection.exec_driver_sql("BEGIN IMMEDIATE")
         config.attributes["connection"] = connection
         command.upgrade(config, revision)
+        if revision == "head":
+            convert_flavors(connection)

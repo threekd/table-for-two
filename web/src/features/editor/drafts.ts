@@ -1,5 +1,7 @@
 import type { Settings } from "./settings";
+import type { SavedPhotos } from "./images/image";
 export type Draft = {
+  photos?: SavedPhotos;
   key: string;
   scope: string;
   dishId?: string;

@@ -303,7 +303,6 @@ class MenuPageState extends State<MenuPage> {
               ),
             if (dish.ingredients.isNotEmpty)
               Text('主料　${dish.ingredients.join(' · ')}'),
-            if (dish.flavor != null) Text('口味　${dish.flavor}'),
             if (dish.tags.isNotEmpty) Text('标签　${dish.tags.join(' · ')}'),
             const SizedBox(height: 20),
             FilledButton(
@@ -581,12 +580,12 @@ class MenuPageState extends State<MenuPage> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(color: style.muted),
                     ),
-                  if (dish.flavor != null)
+                  if (dish.tags.isNotEmpty)
                     Swash(
                       color: style.portion,
                       underline: true,
                       child: Text(
-                        dish.flavor!,
+                        dish.tags.take(3).join(' · '),
                         style: style.heading(16),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

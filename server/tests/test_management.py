@@ -62,6 +62,38 @@ def test_settings(kitchen):
     )
 
 
+def test_directory_and_replace(kitchen):
+    c, h, p = kitchen
+    assert p.get("about").json()["release"]
+    page = p.get("household/members?limit=1").json()
+    assert page["total"] == 2
+    assert set(page["items"][0]) == {"id", "nickname", "avatar_id"}
+    assert (
+        p.get("household/members", params={"cursor": page["next_cursor"]}).json()[
+            "items"
+        ][0]["nickname"]
+        == "bob"
+    )
+    url = "admin/invitations"
+    first = c.post(url, headers=h).json()["grant"]["id"]
+    opts = {"expected_active": [first], "replace_active": True}
+    assert p.post(url, json=opts).status_code == 403
+    second = c.post(url, headers=h, json={**opts, "replace_active": False}).json()[
+        "grant"
+    ]["id"]
+    assert c.post(url, headers=h, json=opts).status_code == 409
+    assert [g["status"] for g in c.get(url).json()["items"]][:2] == ["active", "active"]
+    assert len(c.get(url, params={"active_only": True}).json()["items"]) == 2
+    opts["expected_active"].append(second)
+    assert c.post(url, headers=h, json=opts).status_code == 201
+    assert [g["status"] for g in c.get(url).json()["items"]][:4] == [
+        "active",
+        "revoked",
+        "revoked",
+        "used",
+    ]
+
+
 def test_invites(kitchen):
     c, h, p = kitchen
     url = "admin/invitations"

@@ -1,241 +1,384 @@
 <script setup lang="ts">
-defineOptions({ name: "TaxonomyManager" });
-import { computed, ref } from "vue";
+defineOptions({ name: "LibraryTaxonomy" });
+import { computed, nextTick, ref } from "vue";
 import {
+  ArrowUp,
+  ArrowDown,
+  Ellipsis,
   GripVertical,
+  Check,
+  X,
   Plus,
   Pencil,
   Trash2,
-  ArrowUp,
-  ArrowDown,
-  Merge,
 } from "@lucide/vue";
-import type { Options, Taxon } from "../editor/types";
 import { request } from "../account/api";
-const props = defineProps<{ options: Options; csrf: string }>();
-const emit = defineEmits<{ refresh: [] }>();
-const search = ref(""),
-  busy = ref(false),
-  notice = ref(""),
-  drag = ref(-1),
-  dialog = ref<HTMLDialogElement>();
-const kinds = ["categories", "tags"] as const;
-type Kind = (typeof kinds)[number];
-const kind = ref<Kind>("categories"),
-  mode = ref<"name" | "remove" | "merge">("name"),
-  item = ref<Taxon>(),
+import type { Taxon } from "../editor/types";
+import Popup from "./Popup.vue";
+import {
+  frequent,
+  key,
+  nameOrder,
+  tint,
+  tone,
+  colors,
+  colorNames,
+} from "./catalog";
+const props = defineProps<{
+  items: Taxon[];
+  csrf: string;
+  tags?: boolean;
+  sidebar?: boolean;
+  active?: string;
+}>();
+const emit = defineEmits<{
+  refresh: [];
+  select: [string];
+  manage: [];
+  busy: [boolean];
+}>();
+const query = ref(""),
   name = ref(""),
-  target = ref(""),
-  error = ref("");
-const title = (k: Kind) => (k === "categories" ? "分类" : "标签");
-const verb = computed(() =>
-  mode.value === "name"
-    ? item.value
-      ? "重命名"
-      : "新建"
-    : mode.value === "remove"
-      ? "移除"
-      : "合并",
+  editing = ref<Taxon>(),
+  removing = ref<Taxon>(),
+  destination = ref(""),
+  shade = ref(0),
+  busy = ref(false),
+  error = ref(""),
+  byName = ref(false),
+  unused = ref(false);
+const menu = ref<Taxon>(),
+  anchor = ref<HTMLElement>(),
+  drag = ref(""),
+  mark = ref(-1),
+  input = ref<HTMLInputElement>();
+const label = computed(() => (props.tags ? "标签" : "分类"));
+const path = computed(() => (props.tags ? "tags" : "categories"));
+const rows = computed(() =>
+  props.tags
+    ? props.items
+        .filter(
+          (t) =>
+            (!unused.value || !t.dish_count) &&
+            key(t.name).includes(key(query.value)),
+        )
+        .sort(
+          byName.value ? (a, b) => nameOrder.compare(a.name, b.name) : frequent,
+        )
+    : props.items,
 );
-function show(k: Kind, row?: Taxon, action: typeof mode.value = "name") {
-  kind.value = k;
-  mode.value = action;
-  item.value = row;
-  name.value = row?.name ?? "";
-  target.value = "";
-  error.value = "";
-  dialog.value?.showModal();
-}
-async function submit() {
+async function run(fn: () => Promise<void>) {
   if (busy.value) return;
-  const t = item.value,
-    other = props.options.tags.find((r) => r.id === target.value);
-  const body =
-    mode.value === "name"
-      ? { name: name.value, rev: t?.rev }
-      : { rev: t?.rev, target_id: other?.id, target_rev: other?.rev };
-  const path =
-    kind.value +
-    (t ? "/" + t.id : "") +
-    (mode.value === "name" ? "" : "/" + mode.value);
   busy.value = true;
+  emit("busy", true);
   error.value = "";
   try {
-    const res = await request<{ affected_count?: number }>(
-      path,
-      t && mode.value === "name" ? "PATCH" : "POST",
-      body,
-      props.csrf,
-    );
-    notice.value =
-      res.affected_count === undefined
-        ? "已" + verb.value + title(kind.value)
-        : "已" + verb.value + "，涉及 " + res.affected_count + " 道菜";
-    search.value = "";
-    dialog.value?.close();
+    await fn();
     emit("refresh");
   } catch (e) {
     error.value = (e as Error).message;
+    if (editing.value) nextTick(() => input.value?.focus());
   } finally {
     busy.value = false;
+    emit("busy", false);
   }
 }
-async function move(from: number, to: number) {
-  const sorted = [...props.options.categories];
-  if (busy.value || from < 0 || from === to || to < 0 || to >= sorted.length)
+function cancel() {
+  editing.value = undefined;
+  error.value = "";
+}
+function edit(item?: Taxon) {
+  menu.value = undefined;
+  error.value = "";
+  name.value = item?.name ?? "";
+  editing.value = item ?? { id: "", name: "", rev: 0 };
+  shade.value = item ? tone(item) : props.items.length % 8;
+  nextTick(() => {
+    input.value?.focus();
+    input.value?.select();
+  });
+}
+function save(stay = false) {
+  const t = editing.value;
+  if (!t || busy.value) return;
+  if (!key(name.value)) {
+    error.value = "名称不能为空";
     return;
-  sorted.splice(to, 0, ...sorted.splice(from, 1));
-  busy.value = true;
-  try {
+  }
+  if (
+    props.items.some((i) => i.id !== t.id && key(i.name) === key(name.value))
+  ) {
+    error.value = "已有同名" + label.value;
+    return;
+  }
+  run(async () => {
     await request(
-      "categories/order",
-      "PUT",
-      { items: sorted.map(({ id, rev }) => ({ id, rev })) },
+      path.value + (t.id ? "/" + t.id : ""),
+      t.id ? "PATCH" : "POST",
+      {
+        name: name.value.trim(),
+        rev: t.rev || undefined,
+        tone: props.tags ? shade.value : undefined,
+      },
       props.csrf,
     );
-    notice.value = "已更新分类顺序";
-    emit("refresh");
-  } catch (e) {
-    notice.value = (e as Error).message;
-    emit("refresh");
-  } finally {
-    busy.value = false;
-  }
+    cancel();
+    if (stay && !t.id) nextTick(() => edit());
+  });
+}
+function move(id: string, to: number) {
+  const items = props.items.map(({ id, rev }) => ({ id, rev })),
+    from = items.findIndex((t) => t.id === id);
+  menu.value = undefined;
+  mark.value = -1;
+  if (from < 0 || from === to || to < 0 || to >= items.length) return;
+  items.splice(to, 0, ...items.splice(from, 1));
+  run(async () => {
+    await request("categories/order", "PUT", { items }, props.csrf);
+  });
+}
+function drop() {
+  const from = props.items.findIndex((t) => t.id === drag.value);
+  if (mark.value >= 0)
+    move(drag.value, mark.value - (from < mark.value ? 1 : 0));
+  drag.value = "";
+}
+function ask(t: Taxon) {
+  menu.value = undefined;
+  destination.value = "";
+  removing.value = t;
+  error.value = "";
+}
+function remove() {
+  const t = removing.value!,
+    target = props.items.find((i) => i.id === destination.value);
+  run(async () => {
+    await request(
+      path.value + "/" + t.id + "/remove",
+      "POST",
+      { rev: t.rev, target_id: target?.id, target_rev: target?.rev },
+      props.csrf,
+    );
+    removing.value = undefined;
+  });
 }
 </script>
 <template>
-  <div class="taxonomy">
-    <div v-if="notice" role="status">{{ notice }}</div>
-    <div class="taxbox" v-for="k in kinds" :key="k">
-      <div class="line">
-        <h2>{{ k === "categories" ? "菜品分类" : "标签管理" }}</h2>
-        <button
-          :class="k === 'tags' ? 'accent' : 'bordered'"
-          @click="show(k)"
-          :disabled="busy"
-        >
-          <Plus />新建{{ title(k) }}
-        </button>
-      </div>
-      <p v-if="k === 'categories'">拖动分类或用箭头调整菜单顺序</p>
-      <input
-        v-else
-        type="search"
-        v-model="search"
-        placeholder="搜索标签"
-        aria-label="搜索标签"
-      />
-      <div class="line taxhead">
-        <strong>{{ title(k) }}</strong><span>关联菜品</span><span>操作</span>
-      </div>
-      <div
-        v-for="(t, i) in options[k].filter(
-          (v) =>
-            k === 'categories' ||
-            v.name.toLowerCase().includes(search.trim().toLowerCase()),
-        )"
-        :key="t.id"
-        class="line taxrow"
-        :draggable="k === 'categories'"
-        @dragstart="drag = i"
-        @dragend="drag = -1"
-        @dragover.prevent
-        @drop.prevent="k === 'categories' && move(drag, i)"
+  <div class="tax-list" :class="{ side: sidebar }">
+    <div class="line tax-title">
+      <strong v-if="sidebar">菜品分类</strong>
+      <template v-if="tags"
+        ><input
+          v-model="query"
+          :disabled="!!editing"
+          type="search"
+          placeholder="搜索标签"
+        /><select v-model="unused" :disabled="!!editing">
+          <option :value="false">全部标签</option>
+          <option :value="true">未使用</option></select
+        ><select v-model="byName">
+          <option :value="false">使用最多</option>
+          <option :value="true">按名称</option>
+        </select></template
       >
-        <GripVertical v-if="k === 'categories'" /><strong
-          ><span
-            :class="{ pill: k === 'tags' }"
-            :data-tone="Number(t.id) % 4"
-            >{{ t.name }}</span
-          ></strong
+      <button
+        :disabled="busy || !!editing"
+        :aria-label="'新增' + label"
+        @click="edit()"
+      >
+        <Plus /><template v-if="!sidebar">新增{{ label }}</template>
+      </button>
+      <button v-if="sidebar" aria-label="管理分类" @click="emit('manage')">
+        <Ellipsis />
+      </button>
+    </div>
+    <div class="tax-scroll">
+      <template
+        v-for="(t, i) in [
+          ...rows,
+          ...(editing && !editing.id ? [editing] : []),
+        ]"
+        :key="t.id"
+      >
+        <div
+          v-if="editing?.id === t.id"
+          class="tax-form"
+          @keydown.esc.stop.prevent="!busy && cancel()"
         >
-        <small>{{ t.dish_count }} 道</small>
-        <template v-if="k === 'categories'">
-          <button
-            :title="'上移 ' + t.name"
-            :disabled="busy || !i"
-            @click="move(i, i - 1)"
-          >
-            <ArrowUp />
-          </button>
-          <button
-            :title="'下移 ' + t.name"
-            :disabled="busy || i === options.categories.length - 1"
-            @click="move(i, i + 1)"
-          >
-            <ArrowDown />
-          </button>
-        </template>
-        <button
+          <div class="line">
+            <input
+              :ref="(el) => (input = el as HTMLInputElement)"
+              v-model="name"
+              maxlength="100"
+              :aria-label="label + '名称'"
+              :disabled="busy"
+              @blur="!tags && !name && !busy && !t.id && cancel()"
+              @keydown.enter.prevent="
+                !$event.isComposing && save($event.shiftKey)
+              "
+            />
+            <button
+              :disabled="busy"
+              title="保存名称"
+              @mousedown.prevent
+              @click="save()"
+            >
+              <Check /></button
+            ><button :disabled="busy" title="取消" @click="cancel">
+              <X />
+            </button>
+          </div>
+          <div v-if="tags" class="swatches">
+            <button
+              v-for="(c, n) in colors"
+              :key="c"
+              :title="colorNames[n]"
+              :aria-pressed="shade === n"
+              :style="{ background: c }"
+              @click="shade = n"
+            >
+              <Check v-if="shade === n" />
+            </button>
+          </div>
+          <small role="alert" v-if="error">{{ error }}</small>
+        </div>
+        <div
           v-else
-          :title="'合并 ' + t.name"
-          :disabled="busy || options.tags.length < 2"
-          @click="show(k, t, 'merge')"
+          class="tax-line"
+          :class="{
+            current: t.id === active,
+            before: mark === i,
+            after: mark === rows.length && i === rows.length - 1,
+          }"
+          @dragover.prevent="
+            drag &&
+            (mark =
+              i +
+              Number(
+                $event.clientY >
+                  ($event.currentTarget as HTMLElement).getBoundingClientRect()
+                    .top +
+                    ($event.currentTarget as HTMLElement).offsetHeight / 2,
+              ))
+          "
+          @drop.prevent="drop"
         >
-          <Merge />合并
-        </button>
-        <button
-          :title="'重命名 ' + t.name"
-          :disabled="busy"
-          @click="show(k, t)"
-        >
-          <Pencil />
-        </button>
-        <button
-          :title="'移除 ' + t.name"
-          :disabled="busy"
-          @click="show(k, t, 'remove')"
-        >
-          <Trash2 />
+          <span
+            v-if="!tags"
+            class="grip"
+            :draggable="!busy"
+            @dragstart="
+              drag = t.id;
+              $event.dataTransfer?.setData('text/plain', t.id);
+            "
+            @dragend="
+              drag = '';
+              mark = -1;
+            "
+            ><GripVertical
+          /></span>
+          <button
+            v-if="sidebar"
+            class="tax-name"
+            :title="t.name"
+            @click="emit('select', t.id)"
+          >
+            <span>{{ t.name }}</span><small>{{ t.dish_count }}</small>
+          </button>
+          <template v-else
+            ><span
+              class="tax-label"
+              :class="{ pill: tags }"
+              :style="tags ? tint(t) : {}"
+              >{{ t.name }}</span
+            ><small>{{ t.dish_count }} 道菜</small></template
+          >
+          <template v-if="tags"
+            ><button
+              :disabled="busy || !!editing"
+              :title="'编辑 ' + t.name"
+              @click="edit(t)"
+            >
+              <Pencil /></button
+            ><button
+              :disabled="busy || !!editing"
+              :title="'删除 ' + t.name"
+              @click="ask(t)"
+            >
+              <Trash2 /></button
+          ></template>
+          <button
+            v-else
+            class="tax-more"
+            :disabled="busy || !!editing"
+            :aria-label="'管理 ' + t.name"
+            @click="
+              anchor = $event.currentTarget as HTMLElement;
+              menu = t;
+            "
+          >
+            <Ellipsis />
+          </button>
+        </div>
+      </template>
+      <p v-if="!rows.length && !editing">
+        {{ query ? "没有匹配结果" : "暂无" + label }}
+      </p>
+    </div>
+    <p role="alert" v-if="error && !editing && !removing">{{ error }}</p>
+    <Popup
+      v-if="menu"
+      :anchor="anchor"
+      title="分类操作"
+      @close="menu = undefined"
+    >
+      <button @click="edit(menu)"><Pencil />重命名</button>
+      <button
+        :disabled="items[0]?.id === menu.id"
+        @click="move(menu.id, items.findIndex((t) => t.id === menu?.id) - 1)"
+      >
+        <ArrowUp />上移
+      </button>
+      <button
+        :disabled="items.at(-1)?.id === menu.id"
+        @click="move(menu.id, items.findIndex((t) => t.id === menu?.id) + 1)"
+      >
+        <ArrowDown />下移
+      </button>
+      <button @click="ask(menu)"><Trash2 />删除分类</button>
+    </Popup>
+    <Popup
+      v-if="removing"
+      :busy="busy"
+      :title="'删除' + label"
+      @close="
+        removing = undefined;
+        error = '';
+      "
+    >
+      <p>
+        删除「{{ removing.name }}」将影响
+        {{ removing.dish_count }} 道菜。菜品和其他标签都会保留。
+      </p>
+      <label v-if="!tags && removing.dish_count"
+        >转移到<select v-model="destination">
+          <option value="">未分类</option>
+          <option
+            v-for="c in items.filter((t) => t.id !== removing?.id)"
+            :key="c.id"
+            :value="c.id"
+          >
+            {{ c.name }}
+          </option>
+        </select></label
+      >
+      <p v-if="error" role="alert">{{ error }}</p>
+      <div class="actions">
+        <button @click="removing = undefined" :disabled="busy">取消</button
+        ><button class="accent" :disabled="busy" @click="remove">
+          确认删除
         </button>
       </div>
-      <p v-if="!options[k].length">还没有{{ title(k) }}，点击上方按钮新建。</p>
-    </div>
-    <dialog
-      ref="dialog"
-      class="prompt"
-      @cancel="busy && $event.preventDefault()"
-    >
-      <form @submit.prevent="submit">
-        <h2>{{ verb }}{{ title(kind) }}</h2>
-        <input
-          v-if="mode === 'name'"
-          v-model="name"
-          :aria-label="title(kind) + '名称'"
-          :placeholder="title(kind) + '名称'"
-          required
-          maxlength="100"
-          autofocus
-        />
-        <template v-else-if="mode === 'merge'"
-          ><p>
-            将「{{ item?.name }}」关联的
-            {{ item?.dish_count }}
-            道菜并入以下标签。重复关联会自动合并，原标签将移除。
-          </p>
-          <select aria-label="保留的标签" required v-model="target">
-            <option value="">选择保留的标签</option>
-            <option
-              v-for="t in options.tags.filter((t) => t.id !== item?.id)"
-              :key="t.id"
-              :value="t.id"
-            >
-              {{ t.name }}
-            </option>
-          </select></template
-        >
-        <p v-else>
-          确定移除「{{ item?.name }}」？关联的 {{ item?.dish_count }} 道菜{{
-            kind === "categories" ? "将移至未分类" : "会保留其他标签"
-          }}。
-        </p>
-        <p role="alert" v-if="error">{{ error }}</p>
-        <div class="line">
-          <button type="button" @click="dialog?.close()" :disabled="busy">
-            取消</button
-          ><button class="accent" :disabled="busy">确认{{ verb }}</button>
-        </div>
-      </form>
-    </dialog>
+    </Popup>
   </div>
 </template>

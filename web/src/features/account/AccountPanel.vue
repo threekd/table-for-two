@@ -1,14 +1,25 @@
 <script setup lang="ts">
+import AuthShell from "./AuthShell.vue";
+import SecretField from "./SecretField.vue";
+import ZoneField from "./ZoneField.vue";
+import Bowls from "../../BrandBowls.vue";
+import { Check, ShieldCheck, Clock } from "@lucide/vue";
 import SettingsPanel from "./SettingsPanel.vue";
 import { expired, changeSession } from "./api";
 import { ref, onMounted, onBeforeUnmount } from "vue";
-import QRCode from "qrcode";
+import { UserRound, House, Info, LogOut, ChevronRight } from "@lucide/vue";
+import Avatar from "./MemberAvatar.vue";
+import "./settings.css";
+const settings = ref("");
+function openSettings(tab: string, close: () => void) {
+  close();
+  settings.value = tab;
+}
 import Studio from "../editor/RecipeStudio.vue";
 import {
   request,
   ApiError,
   type Invitation,
-  type Issued,
   type Auth,
   type Profile,
 } from "./api";
@@ -28,6 +39,18 @@ const mode = ref<"reset" | "create" | "join" | "login">(
         ? "join"
         : "login",
 );
+const second = ref(false),
+  confirm = ref(""),
+  invalid = ref(false),
+  help = ref<HTMLDialogElement>(),
+  codeHelp = ref(false);
+let welcomeTimer: number | undefined;
+onBeforeUnmount(() => clearTimeout(welcomeTimer));
+function goStep(next: boolean) {
+  error.value = "";
+  second.value = next;
+  codeHelp.value = false;
+}
 const code = ref(""),
   name = ref(""),
   timezone = ref(
@@ -39,14 +62,10 @@ const username = ref(""),
   busy = ref(false),
   loading = ref(true);
 const profile = ref<Profile>(),
-  invitation = ref<Invitation>(),
-  link = ref(""),
-  qr = ref(""),
-  expires = ref(""),
-  copied = ref(false);
-const activeInvite = ref("");
+  invitation = ref<Invitation>();
 const host = location.host;
-const date = (s: string) => new Date(s).toLocaleString();
+const date = (s: string) =>
+  new Date(s).toLocaleString("zh-CN", { hour12: false });
 const notice = ref("");
 function sessionExpired() {
   if (profile.value) {
@@ -57,6 +76,11 @@ function sessionExpired() {
 onMounted(() => expired.addEventListener("expired", sessionExpired));
 onBeforeUnmount(() => expired.removeEventListener("expired", sessionExpired));
 function reset() {
+  clearTimeout(welcomeTimer);
+  goStep(false);
+  invalid.value = false;
+  confirm.value = "";
+  name.value = "";
   changeSession();
   notice.value = "";
   profile.value = undefined;
@@ -64,9 +88,7 @@ function reset() {
   username.value = "";
   password.value = "";
   code.value = "";
-  link.value = "";
-  qr.value = "";
-  copied.value = false;
+  settings.value = "";
   mode.value = "login";
   emit("consumed");
 }
@@ -78,20 +100,46 @@ async function run(action: () => Promise<void>) {
     await action();
   } catch (e) {
     if (e instanceof ApiError && e.status === 401 && profile.value) reset();
+    if (e instanceof ApiError) {
+      if (e.code === "already_initialized") {
+        reset();
+        notice.value = "餐桌已创建，请登录。";
+        return;
+      }
+      if (e.code === "grant_unavailable") {
+        if (mode.value === "create") {
+          goStep(false);
+          error.value = "初始化码无效，请核对后重试。";
+          return;
+        }
+        invalid.value = true;
+        password.value = confirm.value = "";
+        error.value =
+          mode.value === "join"
+            ? "邀请已失效，请联系餐桌管理员重新生成邀请。"
+            : "重置链接已失效，请联系管理员重新获取。";
+        return;
+      }
+    }
     error.value = e instanceof Error ? e.message : "请重新尝试";
   } finally {
     busy.value = false;
     loading.value = false;
   }
 }
-onMounted(() =>
-  run(async () => {
+function inspect() {
+  return run(async () => {
     if (props.empty || props.resetToken) return;
     try {
       profile.value = await request<Profile>("me");
       changeSession(profile.value.household.instance_key);
     } catch (e) {
       if (!(e instanceof ApiError && e.status === 401)) throw e;
+    }
+    if (props.token && profile.value) {
+      notice.value = "当前已登录，请在其他浏览器打开邀请链接创建新账号。";
+      emit("consumed");
+      return;
     }
     if (props.token && !profile.value) {
       invitation.value = await request<Invitation>(
@@ -100,9 +148,34 @@ onMounted(() =>
         { token: props.token },
       );
     }
-  }),
-);
+  });
+}
+onMounted(inspect);
 function submit() {
+  error.value = "";
+  notice.value = "";
+  if (mode.value === "create" && !second.value) {
+    if (!name.value.trim() || !code.value.trim()) {
+      error.value = "请填写初始化码和餐桌名称。";
+      return;
+    }
+    goStep(true);
+    return;
+  }
+  if (mode.value !== "reset" && !username.value.trim()) {
+    error.value = "请填写用户名。";
+    return;
+  }
+  if (mode.value !== "login") {
+    if ([...password.value].length < 12) {
+      error.value = "密码至少需要 12 个字符。";
+      return;
+    }
+    if (confirm.value !== password.value) {
+      error.value = "两次输入的密码不一致。";
+      return;
+    }
+  }
   return run(async () => {
     if (mode.value === "reset") {
       await request("password-resets/consume", "POST", {
@@ -132,38 +205,16 @@ function submit() {
               token: props.token,
             })
           : await request<Auth>("sessions", "POST", body);
+    const created = mode.value === "create";
     reset();
+    if (created) {
+      notice.value =
+        result.self.household.name + "创建成功，欢迎使用 Table for Two";
+      welcomeTimer = window.setTimeout(() => (notice.value = ""), 4000);
+    }
     profile.value = result.self;
     changeSession(result.self.household.instance_key);
   });
-}
-function issue() {
-  return run(async () => {
-    const result = await request<Issued>(
-      "admin/invitations",
-      "POST",
-      undefined,
-      profile.value?.csrf_token,
-    );
-    activeInvite.value = result.grant.id;
-    link.value = location.origin + "/#invite=" + result.token;
-    expires.value = date(result.grant.expires_at);
-    copied.value = false;
-    qr.value = "";
-    qr.value = await QRCode.toDataURL(link.value, {
-      width: 220,
-      margin: 2,
-      color: { dark: "#38251e" },
-    });
-  });
-}
-async function copy() {
-  try {
-    await navigator.clipboard.writeText(link.value);
-    copied.value = true;
-  } catch {
-    error.value = "请手动复制下方的邀请链接";
-  }
 }
 function logout() {
   return run(async () => {
@@ -178,205 +229,253 @@ function logout() {
 }
 </script>
 <template>
-  <p v-if="loading">正在检查登录状态…</p>
-  <Studio v-else-if="profile" :profile="profile">
-    <p>
-      {{ profile.member.nickname }} ·
-      {{ profile.member.is_admin ? "管理员" : "家庭成员" }}
-    </p>
-    <SettingsPanel
-      :profile="profile"
-      @updated="profile = $event"
-      @changed="
-        reset();
-        notice = '密码已修改，请重新登录。';
-      "
-      @revoked="
-        (id) => {
-          if (id === activeInvite) {
-            link = '';
-            qr = '';
-          }
-        }
-      "
-    />
-    <div v-if="profile.member.is_admin">
-      <button v-if="!link" :disabled="busy" @click="issue">邀请加入餐桌</button>
-      <template v-else>
-        <img v-if="qr" :src="qr" alt="单次邀请二维码" />
-        <p>扫码或打开链接加入，仅限一人<br />{{ expires }} 前有效</p>
-        <input
-          readonly
-          aria-label="邀请链接"
-          :value="link"
-          @focus="($event.target as HTMLInputElement).select()"
-        />
-        <button @click="copy">{{ copied ? "已复制" : "复制邀请链接" }}</button>
-        <button
-          class="secondary"
-          @click="
-            link = '';
-            qr = '';
-          "
-        >
-          收起邀请
-        </button>
-      </template>
-    </div>
-    <button class="secondary" :disabled="busy" @click="logout">退出登录</button>
-    <div v-if="error" role="alert">{{ error }}</div>
+  <Studio v-if="profile" :profile="profile">
+    <template #default="{ close }">
+      <div class="acct-identity">
+        <Avatar :id="profile.member.id" :photo="profile.member.avatar?.id" />
+        <div>
+          <strong>{{ profile.member.nickname }}</strong><small
+            >@{{ profile.member.username }}</small
+          >
+        </div>
+      </div>
+      <button @click="openSettings('个人资料', close)">
+        <UserRound />个人设置<ChevronRight />
+      </button>
+      <button @click="openSettings('餐桌', close)">
+        <House />{{ profile.member.is_admin ? "家庭管理" : "我的家庭"
+        }}<ChevronRight />
+      </button>
+      <button @click="openSettings('关于', close)">
+        <Info />关于 Table for Two<ChevronRight />
+      </button>
+      <button class="acct-logout" :disabled="busy" @click="logout">
+        <LogOut />退出登录
+      </button>
+      <div v-if="error" role="alert">{{ error }}</div>
+    </template>
+    <template #welcome
+      ><button v-if="profile.member.is_admin" @click="settings = '家庭成员'">
+        邀请家庭成员 →
+      </button></template
+    ><template #settings
+      ><div v-if="notice" role="status" class="auth-toast">
+        {{ notice }}<button @click="notice = ''">知道了</button>
+      </div>
+      <SettingsPanel
+        v-if="settings"
+        :initial="settings"
+        :profile="profile"
+        @close="settings = ''"
+        @updated="profile = $event"
+        @changed="
+          reset();
+          notice = '密码已修改，请重新登录。';
+        "
+    /></template>
   </Studio>
-  <template v-else>
-    <h1>
-      {{
-        mode === "create"
-          ? "创建我们的餐桌"
-          : mode === "join"
-            ? "加入餐桌"
-            : mode === "reset"
-              ? "重置密码"
-              : "欢迎回来"
-      }}
-    </h1>
-    <p v-if="notice" role="status">{{ notice }}</p>
-    <p v-if="mode === 'reset'">
-      确认当前服务器为 {{ host }}。重置后所有设备需要重新登录。
-    </p>
-    <p v-if="mode === 'login'">
-      忘记密码？请向管理员索取重置链接。管理员可通过服务器终端恢复。
-    </p>
-    <p v-if="invitation && mode === 'join'">
-      {{ invitation.household_name }} · {{ host }}<br />{{
-        date(invitation.expires_at)
-      }}
-      前有效
-    </p>
-    <form v-if="mode !== 'join' || invitation" @submit.prevent="submit">
+  <AuthShell v-else-if="!loading">
+    <template v-if="invalid || (mode === 'join' && !invitation)">
+      <h1>{{ invalid ? "链接已失效" : "无法读取邀请" }}</h1>
+      <p role="alert">{{ error }}</p>
+      <button v-if="!invalid" class="auth-primary" @click="inspect">
+        重试
+      </button>
+      <button class="auth-link" @click="reset">返回登录</button>
+    </template>
+    <form v-else :key="mode" @submit.prevent="submit">
       <fieldset :disabled="busy">
-        <template v-if="mode === 'create'">
-          <label
-            >初始化码<input
-              v-model="code"
-              type="password"
-              autocomplete="off"
-              required
-              placeholder="由部署者提供"
-          /></label>
-          <label
-            >餐桌名称<input
-              v-model="name"
-              maxlength="100"
-              required
-              placeholder="两个人的小厨房"
-          /></label>
-          <label
-            >家庭时区<input
-              v-model="timezone"
-              required
-              placeholder="Asia/Shanghai"
-          /></label>
-        </template>
-        <label v-if="mode !== 'reset'"
-          >用户名<input
-            v-model="username"
-            autocomplete="username"
-            required
-            maxlength="40"
-        /></label>
-        <label
-          >{{ mode === "login" ? "密码" : "设置密码"
-          }}<input
-            v-model="password"
-            type="password"
-            :autocomplete="
-              mode === 'login' ? 'current-password' : 'new-password'
-            "
-            required
-            :minlength="mode === 'login' ? 1 : 12"
-            maxlength="128"
-            :placeholder="mode === 'login' ? '请输入密码' : '至少 12 个字符'"
-        /></label>
-        <button>
-          {{
-            busy
-              ? "正在提交…"
-              : mode === "create"
-                ? "创建餐桌"
+        <div>
+          <h1>
+            {{
+              mode === "create"
+                ? second
+                  ? "创建管理员账号"
+                  : "创建我们的餐桌"
                 : mode === "join"
-                  ? "创建账号并加入"
+                  ? "加入餐桌"
                   : mode === "reset"
-                    ? "确认重置密码"
-                    : "登录"
-          }}
+                    ? "重置密码"
+                    : "欢迎回来"
+            }}
+          </h1>
+          <p v-if="mode !== 'create'">
+            {{
+              mode === "join"
+                ? "你收到了一份餐桌邀请"
+                : mode === "reset"
+                  ? "请为你的账号设置新密码。"
+                  : "登录你的餐桌"
+            }}
+          </p>
+        </div>
+        <div v-if="mode === 'create'" class="auth-steps" :class="{ second }">
+          <b><Check v-if="second" /><template v-else>1</template></b
+          >设置餐桌
+          <hr />
+          <b>2</b><span>创建管理员</span>
+        </div>
+        <p v-if="notice" role="status">{{ notice }}</p>
+        <template v-if="mode === 'create' && !second">
+          <div>
+            <SecretField
+              id="code"
+              v-model="code"
+              label="初始化码"
+              hint="请输入服务器初始化码"
+              autocomplete="off"
+            />
+            <button
+              type="button"
+              class="auth-link end"
+              :aria-expanded="codeHelp"
+              @click="codeHelp = !codeHelp"
+            >
+              在哪里获取初始化码？
+            </button>
+            <small v-if="codeHelp"
+              >请在服务器终端查看首次部署生成的一次性初始化码。请勿转发或截图分享。</small
+            >
+          </div>
+          <div>
+            <label for="table-name">餐桌名称</label
+            ><input
+              v-model="name"
+              id="table-name"
+              placeholder="例如：我们的厨房"
+              required
+              maxlength="100"
+            />
+            <small>将在 Web 和 App 中共同显示</small>
+          </div>
+          <div>
+            <label>家庭时区</label><ZoneField v-model="timezone" /><small
+              >默认使用设备时区，可随时修改</small
+            >
+          </div>
+        </template>
+        <template v-else>
+          <div v-if="mode === 'create'" class="auth-summary">
+            <Bowls /><strong>{{ name }}</strong
+            ><span>{{ timezone }}</span>
+          </div>
+          <div v-if="mode === 'join' && invitation" class="auth-summary">
+            <Bowls />
+            <div>
+              <strong>{{ invitation.household_name }}</strong>
+              <div>{{ host }}</div>
+              <small><Clock /> 有效至 {{ date(invitation.expires_at) }}</small>
+            </div>
+          </div>
+          <div v-if="mode === 'reset'" class="auth-summary">
+            <ShieldCheck />
+            <div>
+              <strong>当前服务器</strong>
+              <div>{{ host }}</div>
+            </div>
+          </div>
+          <div v-if="mode !== 'reset'">
+            <label for="username">用户名</label>
+            <input
+              id="username"
+              autocomplete="username"
+              required
+              maxlength="40"
+              v-model="username"
+              :placeholder="
+                mode === 'join' ? '设置你的登录用户名' : '请输入用户名'
+              "
+            />
+            <small v-if="mode === 'create'">用于登录，创建后不可修改。</small>
+          </div>
+          <div>
+            <SecretField
+              id="password"
+              v-model="password"
+              :label="
+                mode === 'login'
+                  ? '密码'
+                  : mode === 'reset'
+                    ? '新密码'
+                    : '设置密码'
+              "
+              :hint="mode === 'login' ? '请输入密码' : '至少 12 个字符'"
+              :autocomplete="
+                mode === 'login' ? 'current-password' : 'new-password'
+              "
+            />
+            <button
+              v-if="mode === 'login'"
+              type="button"
+              class="auth-link end"
+              @click="help?.showModal()"
+            >
+              忘记密码？
+            </button>
+          </div>
+          <SecretField
+            v-if="mode !== 'login'"
+            id="confirm"
+            v-model="confirm"
+            :label="mode === 'reset' ? '确认新密码' : '确认密码'"
+            :hint="mode === 'reset' ? '请再次输入新密码' : '请再次输入密码'"
+            autocomplete="new-password"
+          />
+          <small v-if="mode === 'create'">首个账号将成为餐桌管理员。</small>
+          <small v-if="mode === 'reset'"
+            ><Info /> 密码重置成功后，所有设备都需要重新登录。</small
+          >
+        </template>
+        <div v-if="error" role="alert">{{ error }}</div>
+        <div class="auth-actions">
+          <button
+            v-if="second"
+            type="button"
+            class="auth-back"
+            @click="goStep(false)"
+          >
+            上一步
+          </button>
+          <button type="submit" class="auth-primary">
+            {{
+              busy
+                ? "请稍候…"
+                : mode === "create"
+                  ? second
+                    ? "创建餐桌"
+                    : "下一步"
+                  : mode === "join"
+                    ? "加入餐桌"
+                    : mode === "reset"
+                      ? "确认重置密码"
+                      : "登录"
+            }}
+          </button>
+        </div>
+        <button
+          v-if="mode === 'join' || mode === 'reset'"
+          type="button"
+          class="auth-link"
+          @click="reset"
+        >
+          {{ mode === "join" ? "已有账号？去登录" : "返回登录" }}
         </button>
       </fieldset>
     </form>
-    <button
-      v-if="mode === 'join' || mode === 'reset'"
-      class="secondary"
-      :disabled="busy"
-      @click="
-        reset();
-        error = '';
-      "
-    >
-      已有账号，去登录
-    </button>
-  </template>
-  <div v-if="error && !profile" role="alert">{{ error }}</div>
+    <dialog v-if="mode === 'login'" ref="help" aria-label="忘记密码">
+      <h2>忘记密码？</h2>
+      <strong>我是家庭成员</strong>
+      <p>请联系餐桌管理员，在「家庭成员」中为你生成密码重置链接。</p>
+      <strong>我是管理员</strong>
+      <p>请通过服务器终端恢复管理员账号。</p>
+      <details>
+        <summary>查看恢复说明</summary>
+        在运行服务的环境中核对数据库路径，执行
+        <code>python -m app.reset_admin</code>，按提示输入两次新密码。使用项目
+        Docker Compose 部署时，在部署目录运行
+        <code>docker compose -p tft exec app python -m app.reset_admin</code>。
+      </details>
+      <button class="auth-primary" @click="help?.close()">知道了</button>
+    </dialog>
+  </AuthShell>
 </template>
-<style scoped>
-fieldset {
-  border: 0;
-  padding: 0;
-  margin: 0;
-  min-width: 0;
-}
-label {
-  display: block;
-  text-align: left;
-  margin-top: 14px;
-  font-size: 14px;
-  font-weight: 600;
-}
-input {
-  margin-top: 6px;
-  box-sizing: border-box;
-  border: 1px solid #d6c6bc;
-  background: #fff;
-  border-radius: 10px;
-  color: inherit;
-  padding: 12px;
-  width: 100%;
-  font-size: 16px;
-}
-input:focus-visible {
-  outline: 2px solid #a86545;
-}
-.secondary {
-  background: transparent;
-  color: #755844;
-  padding: 8px;
-  margin-top: 12px;
-  font-size: 14px;
-}
-.secondary:hover {
-  background: #f5ece2;
-}
-[role="alert"] {
-  color: #9b3726;
-  margin-top: 16px;
-}
-img {
-  max-width: 100%;
-}
-@media (max-height: 820px) {
-  label {
-    margin-top: 9px;
-  }
-  input {
-    padding: 9px 12px;
-    margin-top: 4px;
-  }
-}
-</style>

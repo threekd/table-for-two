@@ -157,62 +157,6 @@ section:has(.studio) > :is(svg, .brand, .server) {
   max-height: 16vh;
   overflow: auto;
 }
-.library {
-  padding: 32px;
-  max-width: 1120px;
-  margin: auto;
-}
-.intro {
-  display: flex;
-  gap: 20px;
-  align-items: center;
-  padding: 26px;
-  background: #fdf5e9;
-  border: 1px solid #f0e0c9;
-  border-radius: 18px;
-  margin-bottom: 40px;
-}
-.intro h2 {
-  margin: 0 0 4px;
-  font-size: 20px;
-}
-.intro svg {
-  width: 34px;
-  height: 34px;
-  color: var(--rust);
-}
-.intro button,
-.compare button {
-  margin-left: auto;
-  flex-shrink: 0;
-  background: white;
-  border: 1px solid #dac8b7;
-}
-.studio .row,
-.blank {
-  padding: 20px 10px;
-  border-top: 1px solid var(--line);
-  width: 100%;
-  border-radius: 0;
-  display: grid;
-  grid-template-columns: 2fr 2fr 1fr auto;
-  text-align: left;
-}
-.blank {
-  display: block;
-  color: #776955;
-  text-align: center;
-  padding: 50px 0;
-}
-.row strong {
-  font-size: 16px;
-}
-.row span {
-  color: #776955;
-}
-.row small {
-  color: #51754c;
-}
 .workspace.editing {
   height: 100svh;
   display: flex;
@@ -462,20 +406,6 @@ section:has(.studio) > :is(svg, .brand, .server) {
   }
   .studio .accent {
     padding: 9px;
-  }
-  .studio .row {
-    grid-template-columns: 2fr 1fr auto;
-  }
-  .row span {
-    display: none;
-  }
-  .intro {
-    flex-wrap: wrap;
-    gap: 10px;
-    padding: 16px;
-  }
-  .library {
-    padding: 16px;
   }
   .preview {
     border-left: 0;

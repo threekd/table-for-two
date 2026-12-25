@@ -20,9 +20,13 @@ from app.serve import exclusive
 
 FORMAT = 1
 DATABASE = "family.sqlite3"
-RELEASE = "0.2.0-rc.1"
+RELEASE = "0.2.1"
 BASE_COUNTS = ("users", "dishes", "recipes", "media", "recipe_imports")
-COUNT_TABLES = {"003": BASE_COUNTS, CURRENT: BASE_COUNTS + ADDITIONS}
+COUNT_TABLES = {
+    "003": BASE_COUNTS,
+    "004": BASE_COUNTS + ADDITIONS,
+    CURRENT: BASE_COUNTS + ADDITIONS,
+}
 
 
 def checksum(path):
@@ -38,7 +42,7 @@ def inventory(path):
         ):
             raise ValueError("Database integrity check failed")
         revision = schema(db)
-        if revision == CURRENT:
+        if revision != "003":
             validate_meals(db)
         counts = {
             t: db.execute(f"SELECT count(*) FROM {t}").fetchone()[0]

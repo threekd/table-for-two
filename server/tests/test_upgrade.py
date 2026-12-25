@@ -34,7 +34,10 @@ def structure(path):
 def original_rows(path):
     with closing(sqlite3.connect(path)) as db:
         return {
-            t: db.execute(f"SELECT * FROM {t} ORDER BY rowid").fetchall() for t in BASE
+            t: db.execute(
+                f"SELECT {'id,created_at,updated_at,name,name_key,rev' if t == 'tags' else '*'} FROM {t} ORDER BY rowid"
+            ).fetchall()
+            for t in BASE
         }
 
 
@@ -81,7 +84,7 @@ def test_upgrade_and_legacy_archive(tmp_path, monkeypatch):
         migrate(engine)
         assert before == original_rows(path)
         summary, keys = inventory(path)
-        assert summary["schema"] == "004" and len(keys) == 1
+        assert summary["schema"] == "005" and len(keys) == 1
         assert all(summary["counts"][name] == 0 for name in ADDITIONS)
         assert phone.get("me").is_success and admin.get("me").is_success
         assert phone.get("dishes/1/imports/1/original").content == old
@@ -134,11 +137,11 @@ def test_ddl_failure_rolls_back_and_blocks_startup(tmp_path):
     fresh.dispose()
     assert structure(clean) == structure(path)
     with closing(sqlite3.connect(clean)) as db:
-        assert schema(db) == "004"
+        assert schema(db) == "005"
         assert db.execute(
             "SELECT count(*) FROM sqlite_master WHERE type='table' AND name NOT IN ('alembic_version','sqlite_sequence')"
         ).fetchone() == (16,)
-        db.execute("UPDATE alembic_version SET version_num='005'")
+        db.execute("UPDATE alembic_version SET version_num='006'")
         db.commit()
     with pytest.raises(ValueError, match="Unsupported schema"):
         backup(clean, BytesIO())
@@ -227,7 +230,7 @@ def test_constraints_queries_and_full_archive(kitchen, tmp_path):
     backup(path, archive)
     with ZipFile(archive) as z:
         manifest = json.loads(z.read("manifest.json"))
-        assert manifest["schema"] == "004"
+        assert manifest["schema"] == "005"
         assert [manifest["counts"][t] for t in ADDITIONS] == [1, 3, 2, 1, 1]
     target = tmp_path / "restored" / "copy.db"
     target.parent.mkdir()
@@ -339,7 +342,7 @@ def test_wrong_manifest_rejected_before_restore(kitchen, tmp_path, field):
     with ZipFile(source) as z, ZipFile(modified, "w") as out:
         manifest = json.loads(z.read("manifest.json"))
         if field == "schema":
-            manifest["schema"] = "005"
+            manifest["schema"] = "004"
         else:
             del manifest["counts"]["wishes"]
         out.writestr("manifest.json", json.dumps(manifest))
@@ -350,3 +353,27 @@ def test_wrong_manifest_rejected_before_restore(kitchen, tmp_path, field):
     with pytest.raises(ValueError, match="Inventory mismatch"):
         restore(target / "copy.db", modified)
     assert not list(target.iterdir())
+
+
+def test_restore_004_with_tags(tmp_path):
+    path = tmp_path / "before.db"
+    engine = database(path)
+    migrate(engine, "004")
+    engine.dispose()
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("INSERT INTO tags VALUES(1,10,10,'A','a',2)")
+        db.commit()
+    archive = BytesIO()
+    backup(path, archive)
+    archive.seek(0)
+    target = tmp_path / "restored"
+    target.mkdir()
+    restore(target / "family.sqlite3", archive)
+    engine = database(target / "family.sqlite3")
+    migrate(engine)
+    engine.dispose()
+    with closing(sqlite3.connect(target / "family.sqlite3")) as db:
+        assert schema(db) == "005"
+        assert db.execute("SELECT name,rev,tone FROM tags").fetchall() == [
+            ("A", 2, None)
+        ]

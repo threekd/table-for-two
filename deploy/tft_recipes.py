@@ -21,10 +21,8 @@ def export_recipes(database, destination):
         sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)
     ) as db:
         db.execute("BEGIN")
-        if db.execute("SELECT version_num FROM alembic_version").fetchall() != [
-            ("004",)
-        ]:
-            raise ValueError("Expected the current 004 database")
+        if db.execute("SELECT version_num FROM alembic_version").fetchall() not in ([("004",)], [("005",)]):
+            raise ValueError("Expected the 004 or 005 database")
         rows = db.execute("""SELECT r.markdown, d.is_listed FROM recipes r
                            JOIN dishes d ON d.id=r.dish_id ORDER BY d.id""").fetchall()
     if not rows:

@@ -14,6 +14,7 @@ from .models import (
     Grant,
     GrantIssue,
     Household,
+    Input,
     Invitation,
     Invite,
     Login,
@@ -288,12 +289,37 @@ def logout(request: Request, response: Response):
             response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="lax")
 
 
+class InviteOptions(Input):
+    expected_active: list[str]
+    replace_active: bool = False
+
+
 @router.post("/admin/invitations", status_code=201)
-def invite(request: Request) -> GrantIssue:
+def invite(request: Request, options: InviteOptions | None = None) -> GrantIssue:
     with transaction(request.app.state.engine, write=True) as db:
         user, _, _ = check_session(request, db)
         if not user.is_admin:
             raise Problem(403, "forbidden", "只有管理员可以邀请成员")
+        if options is not None:
+            stamp = now()
+            c = grants.c
+            active = (
+                (c.kind == "invite")
+                & c.revoked_at.is_(None)
+                & c.used_at.is_(None)
+                & (c.expires_at > stamp)
+            )
+            ids = {str(i) for i in db.scalars(select(c.id).where(active))}
+            if ids != set(options.expected_active):
+                raise Problem(
+                    409, "invites_changed", "有效邀请已变化，请核对后重新邀请"
+                )
+            if options.replace_active:
+                db.execute(
+                    update(grants)
+                    .where(active)
+                    .values(revoked_at=stamp, updated_at=stamp)
+                )
         return issue(db, user.id)
 
 

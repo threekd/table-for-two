@@ -14,7 +14,7 @@ BASE = {
     "recipe_imports",
 }
 ADDITIONS = ("dish_favorites", "meals", "meal_items", "meal_photos", "wishes")
-CURRENT = "004"
+CURRENT = "005"
 
 
 def schema(db):
@@ -24,12 +24,15 @@ def schema(db):
     if "alembic_version" not in tables:
         raise ValueError("Uninitialized database")
     versions = db.execute("SELECT version_num FROM alembic_version").fetchall()
-    if len(versions) != 1 or versions[0][0] not in ("003", CURRENT):
+    if len(versions) != 1 or versions[0][0] not in ("003", "004", CURRENT):
         raise ValueError("Unsupported schema")
     revision = versions[0][0]
-    expected = set(ADDITIONS) if revision == CURRENT else set()
+    expected = set(ADDITIONS) if revision != "003" else set()
     if not BASE <= tables or tables.intersection(ADDITIONS) != expected:
         raise ValueError("Schema mismatch")
+    has_color = any(r[1] == "tone" for r in db.execute("PRAGMA table_info(tags)"))
+    if has_color != (revision == CURRENT):
+        raise ValueError("Tag schema mismatch")
     return revision
 
 
