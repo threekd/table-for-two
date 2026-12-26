@@ -1,6 +1,6 @@
 # Table for Two · VPS 自动化部署与维护设计
 
-**方案 C 已选定。** 一户一实例，沿用已有 Ubuntu VPS 与域名，以[第 17 批候选包](../development/release-17.md)为基线。当前采用方案 B 新建家庭并只迁入菜谱，工具进度与操作范围见[第 18 批记录](../development/install-18.md)。[第 19 批定时维护](../development/maintenance-19.md)已验收。[第 20 批升级与回退](../development/upgrade-20.md)已验收。当前使用本地归档与用户已有的 Vultr 自动备份，独立异地存储暂缓。[第 21 批](../development/deployment-21.md)已上线并完成首次空卷试恢复。
+**方案 C 已选定。** 一户一实例，沿用已有 Ubuntu VPS 与域名，以[第 17 批候选包](../archive/batches/release-17.md)为基线。当前采用方案 B 新建家庭并只迁入菜谱，工具进度与操作范围见[第 18 批记录](../archive/batches/install-18.md)。[第 19 批定时维护](../archive/batches/maintenance-19.md)已验收。[第 20 批升级与回退](../archive/batches/upgrade-20.md)已验收。当前使用本地归档与用户已有的 Vultr 自动备份，独立异地存储暂缓。[第 21 批](../archive/batches/deployment-21.md)已上线并完成首次空卷试恢复。
 
 ## 1. 希望把维护工作减少到什么程度
 
