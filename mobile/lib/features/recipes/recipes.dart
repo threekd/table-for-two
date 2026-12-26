@@ -50,6 +50,8 @@ class RecipeRepository {
     String? category,
     Set<String> tags = const {},
     bool favoritesOnly = false,
+    bool force = false,
+    void Function(Json)? stale,
   }) async {
     final params = {
       if (menu) 'is_listed': 'true',
@@ -62,11 +64,12 @@ class RecipeRepository {
     final path = params.isEmpty
         ? 'dishes'
         : Uri(path: 'dishes', queryParameters: params).toString();
-    final res = await api.call(
-      session.origin,
+    final res = await api.browse(
+      session,
       path,
-      session: session,
-      method: 'GET',
+      const Duration(minutes: 5),
+      force: force,
+      stale: stale,
     );
     return (
       dishes: rows(res, 'items').map(Dish.new).toList(),
@@ -74,12 +77,15 @@ class RecipeRepository {
     );
   }
 
-  Future<Map<String, String>> taxonomy(String path) async {
-    final data = await api.call(
-      session.origin,
+  Future<Map<String, String>> taxonomy(
+    String path, {
+    bool force = false,
+  }) async {
+    final data = await api.browse(
+      session,
       path,
-      session: session,
-      method: 'GET',
+      const Duration(minutes: 30),
+      force: force,
     );
     return {
       for (final row in rows(data, 'items'))
@@ -101,17 +107,48 @@ class RecipeRepository {
     return data['is_favorite'] as bool;
   }
 
-  Future<Dish> detail(String id) async => Dish(
-    await api.call(
-      session.origin,
+  Future<Dish> detail(
+    String id, {
+    bool force = false,
+    void Function(Json)? stale,
+  }) async => Dish(
+    await api.browse(
+      session,
       'dishes/$id',
-      session: session,
-      method: 'GET',
+      const Duration(minutes: 5),
+      force: force,
+      stale: stale,
     ),
   );
 
+  Future<void> warm(
+    Iterable<String> ids,
+    bool Function() active, {
+    Map<String, int> revisions = const {},
+  }) async {
+    if (api.cacheFor(session) == null) return;
+    for (final id in ids.toSet()) {
+      if (!active()) return;
+      try {
+        final expected = revisions[id];
+        final cached = await api.cacheFor(session)?.peek('dishes/$id');
+        if (expected != null && cached?.value['rev'] == expected) continue;
+        if (!active()) return;
+        await detail(id, force: expected != null && cached != null);
+      } on AccountError {
+        return;
+      }
+    }
+  }
+
   Future<Uint8List> thumbnail(String id) => image(id, original: false);
-  Future<Uint8List> image(String id, {required bool original}) async {
+  Future<Uint8List> image(String id, {required bool original}) {
+    Future<Uint8List> fetch() => _fetchImage(id, original: original);
+    return api.cacheFor(session)?.image('media/$id/$original', fetch) ??
+        fetch();
+  }
+
+  Future<Uint8List> _fetchImage(String id, {required bool original}) async {
     final base = endpoint(session.origin);
     if (base == null ||
         base.origin != session.origin ||

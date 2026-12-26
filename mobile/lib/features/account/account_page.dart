@@ -150,6 +150,39 @@ class _AccountPageState extends ConsumerState<AccountPage> {
       go(Stage.connect);
       return;
     }
+    if (saved?['profile'] is Json && saved?['features'] is List) {
+      final local = Session(
+        origin!,
+        token,
+        saved!['profile'],
+        Set<String>.from(saved['features']),
+      );
+      if (local.profile['household']?['instance_key'] ==
+              saved['instance_key'] &&
+          api.cacheFor(local) != null) {
+        session = local;
+        go(Stage.home);
+        final seq = generation;
+        try {
+          final fresh = await api.restore(origin!, token);
+          if (!mounted || seq != generation || session?.token != token) return;
+          if (!setEquals(fresh.features, local.features)) {
+            Navigator.of(context).popUntil((r) => r.isFirst);
+            generation++;
+          }
+          session = fresh;
+        } on AccountError catch (e) {
+          if (!mounted || seq != generation) return;
+          if (e.status == 401 || e.status == 403) {
+            await clear();
+            return;
+          }
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('暂时无法连接，正在显示本机缓存')));
+        }
+        return;
+      }
+    }
     session = await api.restore(origin!, token);
     go(Stage.home);
   });
@@ -163,6 +196,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
     session = null;
     go(Stage.login);
     await api.remember(origin!);
+    await api.forgetCaches();
   }
 
   Future<void> inspect(String raw) => run(() async {
@@ -357,9 +391,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Center(
-                      child: Brand(width:145),
-                    ),
+                    const Center(child: Brand(width: 145)),
                     const SizedBox(height: 15),
                     Text(
                       title,

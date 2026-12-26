@@ -29,15 +29,25 @@ if ($Withdraw -gt 0) {
     $code=[int]$line[0].Groups[2].Value
     $apk="$root/.local/android-release/$name+$code/Table-for-Two-$name-$code.apk"
     $tools="$env:LOCALAPPDATA/Android/Sdk/build-tools/$BuildTools"
-    Copy-Item -LiteralPath $apk -Destination "$stage/app.apk"
-    $apk="$stage/app.apk"
-    $info=& "$tools/aapt.exe" dump badging $apk
-    if ($LASTEXITCODE -or !($info -match "^package: name='dev\.tablefortwo\.table_for_two' versionCode='$code' versionName='$([regex]::Escape($name))'") -or ($info -match 'application-debuggable')) {throw 'Unexpected package or version'}
-    $cert=& "$JavaHome/bin/java.exe" -jar "$tools/lib/apksigner.jar" verify --verbose --print-certs $apk
-    $pin=(Get-Content -LiteralPath "$HOME/.android/table-for-two-release/certificate.sha256" -Raw).Trim()
-    if ($LASTEXITCODE -or $pin -notmatch '^[0-9a-f]{64}$' -or !($cert -contains "Signer #1 certificate SHA-256 digest: $pin") -or !($cert -match '^Verified using v2 scheme .*true$')) {throw 'Signature mismatch'}
-    @{version_code=$code;version_name=$name;sha256=(Get-FileHash $apk).Hash.ToLower();release_notes=@($Notes)} | ConvertTo-Json | Set-Content -Encoding utf8 "$stage/release.json"
-    $files+=@("$stage/release.json",$apk)
+    $apks = Split-Path -Parent $apk
+    $variants = @{}
+    foreach ($abi in 'app','arm64-v8a','armeabi-v7a','x86_64') {
+        $src = if ($abi -eq 'app') { $apk } else { "$apks/$abi.apk" }
+        Copy-Item -LiteralPath $src -Destination "$stage/$abi.apk"
+        $apk="$stage/$abi.apk"
+        $info=& "$tools/aapt.exe" dump badging $apk
+        if ($LASTEXITCODE -or !($info -match "^package: name='dev\.tablefortwo\.table_for_two' versionCode='$code' versionName='$([regex]::Escape($name))'") -or ($info -match 'application-debuggable')) {throw 'Unexpected package or version'}
+        $cert=& "$JavaHome/bin/java.exe" -jar "$tools/lib/apksigner.jar" verify --verbose --print-certs $apk
+        $pin=(Get-Content -LiteralPath "$HOME/.android/table-for-two-release/certificate.sha256" -Raw).Trim()
+        if ($LASTEXITCODE -or $pin -notmatch '^[0-9a-f]{64}$' -or !($cert -contains "Signer #1 certificate SHA-256 digest: $pin") -or !($cert -match '^Verified using v2 scheme .*true$')) {throw 'Signature mismatch'}
+        if ($abi -ne 'app') {
+            if (!($info -contains "native-code: '$abi'")) {throw "Wrong ABI: $abi"}
+            $variants[$abi]=(Get-FileHash $apk).Hash.ToLower()
+        }
+        $files+=@($apk)
+    }
+    @{version_code=$code;version_name=$name;sha256=(Get-FileHash "$stage/app.apk").Hash.ToLower();release_notes=@($Notes);variants=$variants} | ConvertTo-Json | Set-Content -Encoding utf8 "$stage/release.json"
+    $files+=@("$stage/release.json")
     $action='--publish .'
 }
 if ($LocalOnly) {Write-Output $stage;return}

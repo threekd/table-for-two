@@ -256,3 +256,14 @@ def test_two_writers(table, abandon):
         assert p.get("meals/1").json() == winner.json()
     with transaction(p.app.state.engine) as db:
         assert db.scalar(select(meals.c.rev)) == 2
+
+
+def test_overview(table):
+    _, _, phone = table
+    empty = phone.get("meals/overview").json()
+    assert not empty["current"]["items"]
+    assert phone.get("meals/overview", params={"revision": empty["revision"]}).json() == {"revision": empty["revision"]}
+    meal = phone.post("meals", headers=key(), json={"kind":"lunch","items":[{"dish_id":"1"}]}).json()
+    snap = phone.get("meals/overview", params={"revision":empty["revision"]}).json()
+    assert snap["details"][meal["id"]] == phone.get("meals/"+meal["id"]).json()
+    assert snap["revision"] != empty["revision"]

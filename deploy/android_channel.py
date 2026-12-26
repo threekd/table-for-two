@@ -77,6 +77,19 @@ def change(root, *, source=None, withdraw=None):
                 "published_at": datetime.now(UTC).isoformat(),
                 "file_size": path.stat().st_size,
             }
+            variants = item.get("variants", {})
+            for abi, checksum in variants.items():
+                if abi not in ("armeabi-v7a", "arm64-v8a", "x86_64"):
+                    raise ValueError("Unsupported ABI")
+                target = stage / f"{abi}.apk"
+                shutil.copyfile(source / target.name, target)
+                with target.open("rb") as stream:
+                    if (not 0 < target.stat().st_size <= 512 * 1024 * 1024
+                            or hashlib.file_digest(stream, "sha256").hexdigest() != checksum):
+                        raise ValueError("Invalid ABI package")
+                meta.setdefault("variants", {})[abi] = {
+                    "file_size": target.stat().st_size, "sha256": checksum
+                }
             (stage / "release.json").write_text(json.dumps(meta), encoding="utf8")
             for file in stage.iterdir():
                 file.chmod(0o644)

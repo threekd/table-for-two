@@ -20,6 +20,15 @@ class Paged extends Plans {
     Session? session,
   }) async {
     final uri = Uri.parse(path);
+    if (path == 'categories') {
+      return {
+        'items': [
+          {'id': '1', 'name': '荤菜'},
+          {'id': '2', 'name': '想吃点肉'},
+          {'id': '3', 'name': '今天想吃点清淡的'},
+        ],
+      };
+    }
     if (uri.path == 'dishes' && uri.queryParameters['is_listed'] == 'true') {
       pages++;
       final more = uri.queryParameters.containsKey('cursor');
@@ -41,6 +50,28 @@ class Paged extends Plans {
 }
 
 void main() {
+  testWidgets('category highlight preserves label wrapping and row positions', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetDevicePixelRatio);
+    addTearDown(t.view.resetPhysicalSize);
+    for (final width in [320.0, 360.0, 390.0]) {
+      t.view.physicalSize = Size(width, 800);
+      await mount(t, Paged());
+      final meat = find.text('想吃点肉');
+      final longer = find.text('今天想吃点清淡的');
+      final original = t.getRect(meat);
+      final other = t.getRect(longer);
+      expect(original.height, t.getSize(find.text('荤菜')).height);
+      await tap(t, meat);
+      expect(t.getRect(meat), original);
+      expect(t.getRect(longer), other);
+      await tap(t, longer);
+      expect(t.getRect(longer), other);
+      await t.pumpWidget(const SizedBox());
+    }
+  });
   test('filter unchanged duplicates, explicitly restore and replace against the original revision', () {
     final a = Pick(Dish(example))..note = '少盐';
     final b = Pick(Dish({...example, 'id': '2'}));

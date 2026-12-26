@@ -158,17 +158,22 @@ class Swash extends StatelessWidget {
   final Widget child;
   final Color color;
   final bool underline;
+  final double? horizontalPadding;
   const Swash({
     super.key,
     required this.color,
     required this.child,
     this.underline = false,
+    this.horizontalPadding,
   });
   @override
   Widget build(BuildContext context) {
     final ink = RecipeStyle.of(context);
     final content = Padding(
-      padding: EdgeInsets.symmetric(horizontal: underline ? 4 : 8, vertical: 4),
+      padding: EdgeInsets.symmetric(
+        horizontal: horizontalPadding ?? (underline ? 4 : 8),
+        vertical: 4,
+      ),
       child: child,
     );
     if (color.a == 0) return content;

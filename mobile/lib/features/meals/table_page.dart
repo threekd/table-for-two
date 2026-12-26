@@ -244,8 +244,10 @@ class TablePage extends StatelessWidget {
                         ),
                       ],
                     ),
-                  if (table.loading || table.saving)
-                    const LinearProgressIndicator(),
+                  if (table.saving)
+                    const LinearProgressIndicator()
+                  else if (table.loading && table.lastRead == null)
+                    const DelayedBar(),
                   if (table.error != null)
                     Notice(
                       '${table.error} · 刷新${table.lastRead == null ? "" : "（上次 ${TimeOfDay.fromDateTime(table.lastRead!).format(context)}）"}',

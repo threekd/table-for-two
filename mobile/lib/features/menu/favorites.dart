@@ -50,7 +50,7 @@ class Favorites extends ChangeNotifier {
       } on AccountError catch (e) {
         if (e.status != null && e.status! < 500) rethrow;
         if (_closed) return;
-        result = (await repository.detail(id)).favorite;
+        result = (await repository.detail(id,force:true)).favorite;
       }
       if (_closed) return;
       if (result == null) throw const AccountError('请刷新后核对收藏');

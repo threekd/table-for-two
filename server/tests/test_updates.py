@@ -54,6 +54,8 @@ def test_private_release(kitchen, monkeypatch, tmp_path):
     assert part.status_code == 206 and part.content == data[4:]
     assert web.get(url, headers={"Range": "bytes=40-"}).status_code == 416
     assert phone.get(base + "20/download").status_code == 404
+    assert phone.get(base + "latest?abi=arm64-v8a").json()["abi"] is None
+    assert phone.get(url + "?abi=arm64-v8a").status_code == 404
     change(root, withdraw=23)
     assert web.get(url).status_code == 404
     with pytest.raises(ValueError):
@@ -62,3 +64,18 @@ def test_private_release(kitchen, monkeypatch, tmp_path):
     with pytest.raises(ValueError):
         publish(24)
     assert phone.get(base + "latest").json()["version_code"] == 22
+
+    variant = b"arm64"
+    (src / "app.apk").write_bytes(data)
+    (src / "arm64-v8a.apk").write_bytes(variant)
+    meta = json.loads((src / "release.json").read_bytes())
+    meta["variants"] = {"arm64-v8a": hashlib.sha256(variant).hexdigest()}
+    (src / "release.json").write_text(json.dumps(meta))
+    change(root, source=src)
+    latest = phone.get(base + "latest?abi=arm64-v8a").json()
+    assert latest["file_size"] == len(variant)
+    assert latest["sha256"] == meta["variants"]["arm64-v8a"]
+    assert latest["download_path"].endswith("/24/download?abi=arm64-v8a")
+    assert phone.get(base + "24/download").content == data
+    assert phone.get(base + "24/download?abi=arm64-v8a", headers={"Range":"bytes=1-3"}).content == b"rm6"
+    assert phone.get(base + "24/download?abi=invalid").status_code == 422

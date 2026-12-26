@@ -1,3 +1,5 @@
+import '../../design/feedback.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../design/dish_picture.dart';
@@ -49,8 +51,7 @@ class CookingHeader extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (table.loading && table.lastRead == null)
-          const LinearProgressIndicator(),
+        if (table.loading && table.lastRead == null) const DelayedBar(),
         if (table.error != null) TableRefreshError(table),
         if (table.cookingNotice != null)
           TextButton(

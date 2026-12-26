@@ -52,8 +52,22 @@ class RecipeLibrary extends StatefulWidget {
 class _RecipeLibraryState extends State<RecipeLibrary>
     with WidgetsBindingObserver {
   late final updates = Updates(widget.api, widget.session);
-  void checkUpdates() {
+  Future<void> checkUpdates() async {
     if (!mounted || !updates.enabled) return;
+    final opened =
+        await Updates.native.invokeMethod<bool>('openUpdate') ?? false;
+    if (!mounted) return;
+    if (opened && ModalRoute.of(context)?.isCurrent == true) {
+      if (updates.next != null) {
+        await showUpdate(context, updates);
+      } else {
+        await updates.check(
+          manual: true,
+          prompt: () => showUpdate(context, updates),
+        );
+      }
+      return;
+    }
     updates.check(
       prompt: () async {
         if (mounted &&
@@ -122,6 +136,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
   void recordChanged(Meal meal) {
     if (!mounted) return;
     table.refresh();
+    timeline.currentState?.invalidate();
     if (tab == 3) timeline.currentState?.load(changed: meal);
   }
 
@@ -289,7 +304,11 @@ class _RecipeLibraryState extends State<RecipeLibrary>
     ticking = true;
     final page = tab;
     try {
-      if (!await available() || page != tab) return;
+      if (!widget.session.features.contains('meal_overview') &&
+          !await available()) {
+        return;
+      }
+      if (!mounted || page != tab || !foreground) return;
       await table.refresh();
       if (mounted &&
           foreground &&
@@ -305,15 +324,18 @@ class _RecipeLibraryState extends State<RecipeLibrary>
     }
   }
 
-  void watchTable() {
+  void watchTable({bool resumed = false}) {
     polling?.cancel();
     if (!foreground || !hasTable || inMenu) return;
     if (tab == 3) {
-      table.refresh();
-      timeline.currentState?.load();
+      timeline.currentState?.ifStale();
       return;
     }
-    table.refresh();
+    if (resumed) {
+      unawaited(table.refresh());
+    } else {
+      table.refreshIfStale();
+    }
     polling = Timer.periodic(const Duration(seconds: 15), (_) => tick());
   }
 
@@ -353,6 +375,15 @@ class _RecipeLibraryState extends State<RecipeLibrary>
   String? reason;
   void syncTable() {
     if (!mounted || table.loading || table.saving) return;
+    final planned = table.cooking?.planned;
+    if (planned != null && table.error == null) {
+      unawaited(
+        repository.warm(
+          planned.map((m) => m.dishId),
+          () => mounted && foreground,
+        ),
+      );
+    }
     setState(() {
       final meal = readingMeal;
       if (meal == null) return;
@@ -387,7 +418,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
             ? last
             : meal.planned.first.dishId);
     FocusScope.of(context).unfocus();
-    unawaited(table.refresh());
+    unawaited(table.refreshIfStale());
     load(id: target, meal: meal);
   }
 
@@ -428,7 +459,34 @@ class _RecipeLibraryState extends State<RecipeLibrary>
     load();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       checkUpdates();
+      if (hasTable && widget.api.cacheFor(widget.session) != null) {
+        unawaited(table.refreshIfStale());
+      }
     });
+  }
+
+  int warmSeq = 0;
+  Future<void> prefetch(List<Dish> initial, String? next) async {
+    final seq = ++warmSeq;
+    bool active() => mounted && foreground && seq == warmSeq;
+    await Future<void>.delayed(const Duration(milliseconds: 450));
+    final seen = <String>{};
+    var batch = initial;
+    while (active()) {
+      await repository.warm(
+        batch.map((d) => d.id),
+        active,
+        revisions: {for (final d in batch) d.id: d.rev},
+      );
+      if (!active() || next == null || !seen.add(next)) return;
+      try {
+        final page = await repository.list(cursor: next);
+        batch = page.dishes;
+        next = page.next;
+      } on AccountError {
+        return;
+      }
+    }
   }
 
   Future<void> restore() async {
@@ -477,8 +535,6 @@ class _RecipeLibraryState extends State<RecipeLibrary>
     if (foreground) {
       resume();
       checkUpdates();
-    } else if (state == AppLifecycleState.paused) {
-      updates.token?.cancel();
     }
   }
 
@@ -495,14 +551,14 @@ class _RecipeLibraryState extends State<RecipeLibrary>
       return;
     }
     if (hasTable && !inMenu) {
-      watchTable();
+      watchTable(resumed: true);
       if (tab == 3 || (tab == 2 && selected == null)) return;
     }
     if (mounted && !busy) {
       if (inMenu && selected == null) {
-        menu.currentState?.refresh();
+        menu.currentState?.ifStale();
       } else {
-        load(id: selected?.id, meal: readingMeal);
+        load(id: selected?.id, meal: readingMeal, quiet: true);
       }
     }
   }
@@ -525,6 +581,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
     bool more = false,
     Meal? meal,
     bool quiet = false,
+    bool force = false,
   }) async {
     if (quiet) meal = readingMeal;
     delay?.cancel();
@@ -542,6 +599,18 @@ class _RecipeLibraryState extends State<RecipeLibrary>
         final page = await repository.list(
           cursor: more ? cursor : null,
           search: search.text,
+          force: force,
+          stale: more
+              ? null
+              : (raw) {
+                  if (!mounted || current != requestId || dishes.isNotEmpty) {
+                    return;
+                  }
+                  setState(() {
+                    dishes = rows(raw, 'items').map(Dish.new).toList();
+                    cursor = raw['next_cursor'];
+                  });
+                },
         );
         if (!mounted || current != requestId) return;
         favorites.accept(page.dishes, read);
@@ -550,30 +619,49 @@ class _RecipeLibraryState extends State<RecipeLibrary>
             d.id: d,
         }.values.toList();
         cursor = page.next;
+        if (!more &&
+            search.text.isEmpty &&
+            widget.api.cacheFor(widget.session) != null) {
+          unawaited(prefetch(dishes, page.next));
+        }
       } else {
-        final data = await repository.detail(id);
-        if (!mounted || current != requestId) return;
-        if (selected == null && listScroll.hasClients) {
-          listOffset = listScroll.offset;
+        void accept(Dish data) {
+          if (!mounted || current != requestId) return;
+          if (selected == null && listScroll.hasClients) {
+            listOffset = listScroll.offset;
+          }
+          favorites.accept([data], read);
+          final key = (meal?.id, id);
+          final old = versions[key];
+          pendingVersion = old != null && old.bodyRev != data.bodyRev
+              ? data
+              : null;
+          selected = versions[key] = pendingVersion == null ? data : old!;
+          readingMeal = meal;
+          reason = null;
+          if (meal != null) {
+            lastDish[meal.id] = id;
+            syncTable();
+          }
+          error = null;
+          dishes = [
+            for (final dish in dishes)
+              if (dish.id == id) data else dish,
+          ];
         }
-        favorites.accept([data], read);
-        final key = (meal?.id, id);
-        final old = versions[key];
-        pendingVersion = old != null && old.bodyRev != data.bodyRev
-            ? data
-            : null;
-        selected = versions[key] = pendingVersion == null ? data : old!;
-        readingMeal = meal;
-        reason = null;
-        if (meal != null) {
-          lastDish[meal.id] = id;
-          syncTable();
-        }
-        error = null;
-        dishes = [
-          for (final dish in dishes)
-            if (dish.id == id) data else dish,
-        ];
+
+        final data = await repository.detail(
+          id,
+          force: force || quiet,
+          stale: (raw) {
+            if (!mounted || current != requestId) return;
+            setState(() {
+              accept(Dish(raw));
+              busy = false;
+            });
+          },
+        );
+        accept(data);
       }
     } catch (e) {
       if (!mounted || current != requestId) return;
@@ -623,7 +711,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
   Future<void> refresh() async {
     if (!await available()) return;
     if (hasTable && !inMenu) unawaited(table.refresh());
-    await load(id: selected?.id, meal: readingMeal);
+    await load(id: selected?.id, meal: readingMeal, force: true);
   }
 
   void openRecipe(Dish item) {
@@ -640,7 +728,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
       busy = false;
     }
     setState(() => tab = destination);
-    if (widget.onVerify != null) unawaited(available());
+    if (inMenu) menu.currentState?.ifStale();
     watchTable();
     if (tab == 0 && dishes.isEmpty && !busy) load();
   }
@@ -981,8 +1069,12 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                         children: [
                           SizedBox(
                             height: 3,
-                            child: busy
-                                ? const LinearProgressIndicator()
+                            child:
+                                busy &&
+                                    (retryId != null ||
+                                        dishes.isEmpty ||
+                                        moreFailed)
+                                ? const DelayedBar()
                                 : null,
                           ),
                           if (error != null)

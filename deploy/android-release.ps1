@@ -61,27 +61,42 @@ try {
     & $flutter build apk --release --no-pub "--build-name=$name" "--build-number=$number" "--dart-define=TFT_APP_VERSION=$name+$number" "--dart-define=TFT_SERVER_URL=$Server"
     if ($LASTEXITCODE) { throw 'Release build failed.' }
 } finally { Pop-Location }
-$unsigned = Join-Path $root 'mobile\build\app\outputs\flutter-apk\app-release.apk'
-$info = & $aapt dump badging $unsigned
-if ($LASTEXITCODE -or !($info -match "^package: name='dev\.tablefortwo\.table_for_two' versionCode='$number' versionName='$([regex]::Escape($name))'") -or ($info -match 'application-debuggable')) {
-    throw 'Unexpected application ID, version or debug mode.'
+function Write-SignedAndroidPackage($unsigned, $apk, $abi) {
+    $info = & $aapt dump badging $unsigned
+    if ($LASTEXITCODE -or !($info -match "^package: name='dev\.tablefortwo\.table_for_two' versionCode='$number' versionName='$([regex]::Escape($name))'") -or ($info -match 'application-debuggable')) {
+        throw 'Unexpected application ID, version or debug mode.'
+    }
+    if ($abi -and !($info -contains "native-code: '$abi'")) { throw "Unexpected native libraries for $abi" }
+    New-Item -ItemType Directory -Force -Path $target | Out-Null
+    $temp = Join-Path $target ("check-" + [guid]::NewGuid().ToString('N') + '.apk')
+    $protected = ConvertTo-SecureString (Get-Content -LiteralPath $secret -Raw).Trim()
+    ([Net.NetworkCredential]::new('signer',$protected)).Password | & $java -jar $signer sign --ks $store --ks-key-alias $aliasName --ks-pass stdin --v4-signing-enabled false --out $temp $unsigned
+    if ($LASTEXITCODE) {throw 'Signing failed.'}
+    $cert = & $java -jar $signer verify --verbose --print-certs $temp
+    if ($LASTEXITCODE -or !($cert -match '^Verified using v2 scheme .*true$')) {throw 'Signature verification failed.'}
+    $cert | Write-Output
+    $digest = ($cert | Select-String '^Signer #1 certificate SHA-256 digest: ([a-fA-F0-9]{64})$').Matches[0].Groups[1].Value
+    if (!$digest) {throw 'Missing signer fingerprint.'}
+    if ((Test-Path -LiteralPath $pin) -and (Get-Content -LiteralPath $pin) -ne $digest) {throw 'Release signing certificate changed.'}
+    & $align -c -P 16 4 $temp
+    if ($LASTEXITCODE) {throw 'APK alignment check failed.'}
+    Set-Content -LiteralPath $pin -Value $digest -Encoding ascii
+    Move-Item -LiteralPath $temp -Destination $apk
+    $hash = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLower()
+    Set-Content -LiteralPath "$apk.sha256" -Value "$hash  $([IO.Path]::GetFileName($apk))" -Encoding ascii
+    Write-Output "Signed APK: $apk"
+    Write-Output "SHA256 $hash"
+
 }
-New-Item -ItemType Directory -Force -Path $target | Out-Null
-$temp = Join-Path $target ("check-" + [guid]::NewGuid().ToString('N') + '.apk')
-$protected = ConvertTo-SecureString (Get-Content -LiteralPath $secret -Raw).Trim()
-([Net.NetworkCredential]::new('signer',$protected)).Password | & $java -jar $signer sign --ks $store --ks-key-alias $aliasName --ks-pass stdin --v4-signing-enabled false --out $temp $unsigned
-if ($LASTEXITCODE) {throw 'Signing failed.'}
-$cert = & $java -jar $signer verify --verbose --print-certs $temp
-if ($LASTEXITCODE -or !($cert -match '^Verified using v2 scheme .*true$')) {throw 'Signature verification failed.'}
-$cert | Write-Output
-$digest = ($cert | Select-String '^Signer #1 certificate SHA-256 digest: ([a-fA-F0-9]{64})$').Matches[0].Groups[1].Value
-if (!$digest) {throw 'Missing signer fingerprint.'}
-if ((Test-Path -LiteralPath $pin) -and (Get-Content -LiteralPath $pin) -ne $digest) {throw 'Release signing certificate changed.'}
-& $align -c -P 16 4 $temp
-if ($LASTEXITCODE) {throw 'APK alignment check failed.'}
-Set-Content -LiteralPath $pin -Value $digest -Encoding ascii
-Move-Item -LiteralPath $temp -Destination $apk
-$hash = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLower()
-Set-Content -LiteralPath "$apk.sha256" -Value "$hash  $([IO.Path]::GetFileName($apk))" -Encoding ascii
-Write-Output "Signed APK: $apk"
-Write-Output "SHA256 $hash"
+$output = Join-Path $root 'mobile/build/app/outputs/flutter-apk'
+Write-SignedAndroidPackage "$output/app-release.apk" $apk ''
+Push-Location "$root/mobile"
+try {
+    & $flutter build apk --release --split-per-abi --no-pub "--build-name=$name" "--build-number=$number" "--dart-define=TFT_APP_VERSION=$name+$number" "--dart-define=TFT_SERVER_URL=$Server"
+    if ($LASTEXITCODE) { throw 'ABI build failed.' }
+} finally {
+    Pop-Location
+}
+foreach ($abi in 'arm64-v8a','armeabi-v7a','x86_64') {
+    Write-SignedAndroidPackage "$output/app-$abi-release.apk" "$target/$abi.apk" $abi
+}

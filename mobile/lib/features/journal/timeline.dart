@@ -46,6 +46,21 @@ class TimelineState extends State<Timeline> {
   int? total;
   bool loading = false, moreFailed = false;
   int seq = 0;
+  DateTime? lastRead;
+  int? lastGeneration;
+  void invalidate() => lastRead = null;
+  void ifStale() {
+    final api = widget.api.table.api;
+    if (!loading &&
+        (lastGeneration != api.api.cacheFor(api.session)?.generation ||
+            lastRead == null ||
+            error != null ||
+            DateTime.now().difference(lastRead!) >=
+                const Duration(minutes: 1))) {
+      load(passive: true);
+    }
+  }
+
   bool get filtered => start != null || end != null || dish != null;
   @override
   void dispose() {
@@ -55,6 +70,7 @@ class TimelineState extends State<Timeline> {
 
   Future<void> load({
     bool more = false,
+    bool passive = false,
     Meal? changed,
     bool reset = false,
   }) async {
@@ -78,6 +94,26 @@ class TimelineState extends State<Timeline> {
     });
     if (reset && scroll.hasClients) scroll.jumpTo(0);
     try {
+      final cache = widget.api.table.api.api.cacheFor(
+        widget.api.table.api.session,
+      );
+      final stamp = cache?.generation;
+      lastGeneration = stamp;
+      if (passive && !filtered && cards.isEmpty && cache != null) {
+        final saved = await cache.peek('journal');
+        if (!mounted || version != seq) return;
+        if (saved != null) {
+          setState(() {
+            cards.addAll(rows(saved.value, 'items').map(JournalCard.new));
+            total = saved.value['total'];
+            cursor = saved.value['next_cursor'];
+          });
+          if (cache.fresh(saved.time, const Duration(minutes: 1))) {
+            lastRead = saved.time;
+            return;
+          }
+        }
+      }
       final result = <String, JournalCard>{
         if (more)
           for (final c in cards) c.id: c,
@@ -90,6 +126,9 @@ class TimelineState extends State<Timeline> {
           end: end,
           dish: dish?.id,
           cursor: next,
+          onPage: !filtered && next == null && cache != null
+              ? (raw) => cache.put('journal', raw, stamp!)
+              : null,
         );
         if (!mounted || version != seq) return;
         for (final item in page.items) {
@@ -102,6 +141,7 @@ class TimelineState extends State<Timeline> {
           (changed != null
               ? !result.containsKey(changed.id)
               : !more && !reset && result.length < cards.length));
+      lastRead = DateTime.now();
       cursor = next;
       cards
         ..clear()
@@ -374,7 +414,7 @@ class TimelineState extends State<Timeline> {
                     ),
                 ],
               ),
-            if (loading) const LinearProgressIndicator(),
+            if (loading && cards.isEmpty) const DelayedBar(),
             if (error != null)
               Notice('$error · 重试', () => load(more: moreFailed)),
             if (!loading && error == null && cards.isEmpty) ...[

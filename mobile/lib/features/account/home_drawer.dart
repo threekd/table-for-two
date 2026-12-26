@@ -184,6 +184,19 @@ class _ServerPageState extends State<ServerPage> {
               icon: const Icon(Icons.refresh),
             ),
           ),
+          if (widget.api.cacheFor(widget.session) != null)
+            ListTile(
+              leading: const Icon(Icons.cleaning_services_outlined),
+              title: const Text('清理本机缓存'),
+              subtitle: const Text('移除本地图片和离线副本，保留餐桌数据和草稿'),
+              onTap: () async {
+                await widget.api.cacheFor(widget.session)?.invalidate('');
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(const SnackBar(content: Text('已清理本机缓存')));
+                }
+              },
+            ),
           Expanded(
             child: ValueListenableBuilder(
               valueListenable: widget.panel,

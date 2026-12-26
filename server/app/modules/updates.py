@@ -18,7 +18,11 @@ PREFIX = "/app-updates/android"
 router = APIRouter(prefix=PREFIX)
 
 
+Abi = Literal["armeabi-v7a", "arm64-v8a", "x86_64"]
+
+
 class Release(BaseModel):
+    abi: Abi | None = None
     platform: Literal["android"]
     channel: Literal["stable"]
     version_code: int = Field(gt=0, strict=True)
@@ -32,7 +36,8 @@ class Release(BaseModel):
     @computed_field
     @property
     def download_path(self) -> str:
-        return f"/api/v1{PREFIX}/{self.version_code}/download"
+        suffix = f"?abi={self.abi}" if self.abi else ""
+        return f"/api/v1{PREFIX}/{self.version_code}/download{suffix}"
 
 
 class History(BaseModel):
@@ -43,7 +48,7 @@ def root():
     return Path(os.getenv("TFT_ANDROID_RELEASES", "/app-releases/android"))
 
 
-def catalog(request: Request) -> list[Release]:
+def catalog(request: Request, abi: Abi | None = None) -> list[Release]:
     with transaction(request.app.state.engine) as db:
         check_session(request, db)
     index = root() / "current.json"
@@ -60,10 +65,16 @@ def catalog(request: Request) -> list[Release]:
     items = []
     for build in builds:
         directory = root() / str(build)
-        item = Release.model_validate_json((directory / "release.json").read_bytes())
+        data = json.loads((directory / "release.json").read_bytes())
+        variant = data.get("variants", {}).get(abi)
+        filename = "app.apk"
+        if abi and variant:
+            filename = f"{abi}.apk"
+            data.update(abi=abi, sha256=variant["sha256"], file_size=variant["file_size"])
+        item = Release.model_validate(data)
         if (
             item.version_code != build
-            or (directory / "app.apk").stat().st_size != item.file_size
+            or (directory / filename).stat().st_size != item.file_size
         ):
             raise Problem(503, "bad_channel", "更新包异常")
         items.append(item)
@@ -71,8 +82,8 @@ def catalog(request: Request) -> list[Release]:
 
 
 @router.get("/latest")
-def latest(request: Request) -> Release:
-    items = catalog(request)
+def latest(request: Request, abi: Abi | None = None) -> Release:
+    items = catalog(request, abi)
     if not items:
         raise Problem(404, "no_release", "暂无可用版本")
     return items[0]
@@ -91,13 +102,13 @@ def history(request: Request) -> History:
         416: {"description": "Invalid range"},
     },
 )
-def download(request: Request, build: int):
-    for item in catalog(request):
-        if item.version_code == build:
+def download(request: Request, build: int, abi: Abi | None = None):
+    for item in catalog(request, abi):
+        if item.version_code == build and item.abi == abi:
             if "," in request.headers.get("range", ""):
                 raise Problem(416, "invalid_range", "仅支持单段下载")
             return FileResponse(
-                root() / str(build) / "app.apk",
+                root() / str(build) / (f"{abi}.apk" if abi else "app.apk"),
                 media_type="application/vnd.android.package-archive",
                 filename=f"Table-for-Two-{item.version_name}-{build}.apk",
                 headers={

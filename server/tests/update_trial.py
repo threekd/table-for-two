@@ -1,6 +1,8 @@
 """Loopback-only fixture for the isolated Android upgrade exercise."""
 
+import asyncio
 import hashlib
+import shutil
 import json
 import os
 import runpy
@@ -17,7 +19,7 @@ from app.setup import provision
 
 def main():
     root = Path(__file__).resolve().parents[2]
-    work = root / ".local/update-trial"
+    work = root / ".local/u07-trial"
     work.mkdir(exist_ok=True)
     channel = work / "channel"
     channel.mkdir(exist_ok=True)
@@ -27,6 +29,7 @@ def main():
     apk = src / "app.apk"
     with apk.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    shutil.copyfile(apk, src / "arm64-v8a.apk")
     (src / "release.json").write_text(
         json.dumps(
             {
@@ -34,6 +37,7 @@ def main():
                 "version_code": 21,
                 "release_notes": ["验证断点续传与系统安装", "保留登录状态"],
                 "sha256": digest,
+                "variants": {"arm64-v8a": digest},
             }
         )
     )
@@ -64,7 +68,25 @@ def main():
                 },
             )
             response.raise_for_status()
-    uvicorn.run(app, host="127.0.0.1", port=18182)
+    async def measured(scope, receive, send):
+        if not scope.get("path", "").endswith("/download"):
+            return await app(scope, receive, send)
+        interval = dict(scope["headers"]).get(b"range", b"full")
+        print("request", interval, flush=True)
+        sent = 0
+
+        async def slow(message):
+            nonlocal sent
+            if message["type"] == "http.response.body":
+                await asyncio.sleep(0.085)
+                sent += len(message["body"])
+                if sent and sent % (1024 * 1024) == 0:
+                    print(interval, sent, flush=True)
+            await send(message)
+
+        await app(scope, receive, slow)
+
+    uvicorn.run(measured, host="127.0.0.1", port=18182)
 
 
 if __name__ == "__main__":

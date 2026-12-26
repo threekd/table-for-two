@@ -1,7 +1,7 @@
 name: table_for_two
 description: "Table for Two 家庭菜谱与餐桌"
 publish_to: 'none'
-version: 0.3.1+23
+version: 0.3.4+26
 
 environment:
   sdk: ^3.14.4
@@ -22,6 +22,7 @@ dependencies:
   url_launcher: ^6.3.3
   uuid: ^4.7.0
   flutter_svg: ^2.6.0
+  sqflite: ^2.4.8
 
 dev_dependencies:
   flutter_test:

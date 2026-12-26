@@ -28,6 +28,7 @@ class Journal {
     String? end,
     String? dish,
     String? cursor,
+    void Function(Json)? onPage,
   }) async {
     final path = Uri(
       path: 'journal',
@@ -39,6 +40,7 @@ class Journal {
       },
     ).toString();
     final result = await table.api.request(path);
+    onPage?.call(result);
     return (
       items: rows(result, 'items').map(JournalCard.new).toList(),
       total: result["total"] as int?,
@@ -248,7 +250,8 @@ class _DishChoiceState extends State<_DishChoice> {
               children: [
                 for (final d in dishes)
                   ListTile(
-                    leading: DishPicture(name:d.name,
+                    leading: DishPicture(
+                      name: d.name,
                       cover: d.cover,
                       cutout: d.cutout,
                       fetch: widget.journal.recipes.thumbnail,

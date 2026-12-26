@@ -1,3 +1,4 @@
+import json
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -11,7 +12,7 @@ from app.modules.catalog.taxonomy import Id
 from app.modules.identity.routes import check_session
 from app.modules.identity.security import Problem, digest, now
 
-from .models import Abandon, Day, Meal, MealChange, MealCreate, MealPage, Status
+from .models import Abandon, Day, Meal, MealChange, MealCreate, MealPage, Overview, Status
 from .read import detail, find, page, today
 
 router = APIRouter(prefix="/meals")
@@ -138,6 +139,32 @@ def list_meals(
     with transaction(request.app.state.engine) as db:
         user, _, _ = check_session(request, db)
         return page(db, user.id, date, before_date, status, limit, cursor)
+
+
+@router.get("/overview", response_model_exclude_unset=True)
+def overview(
+    request: Request,
+    selected: Id | None = None,
+    cooking: Id | None = None,
+    revision: Annotated[str | None, Query(max_length=64)] = None,
+) -> Overview:
+    """A bounded, consistent snapshot. Clients fall back to paging on overflow."""
+    with transaction(request.app.state.engine) as db:
+        user, _, _ = check_session(request, db)
+        current = page(db, user.id, "today", None, None, 100, None)
+        earlier = page(db, user.id, None, current.household_today, "active", 100, None)
+        first = next((m.id for m in current.items if m.status == "active"), None)
+        ids = {selected or first or next((m.id for m in current.items), None),
+               first or next((m.id for m in earlier.items), None), cooking}
+        details = {}
+        for ident in sorted(i for i in ids if i):
+            exists = db.scalar(select(meals.c.id).where(
+                meals.c.id == int(ident), meals.c.abandoned_at.is_(None)))
+            if exists is not None:
+                details[ident] = detail(db, int(ident))
+        result = Overview(revision="", current=current, earlier=earlier, details=details)
+        result.revision = digest(json.dumps(result.model_dump(mode="json"), sort_keys=True))
+        return Overview(revision=revision) if result.revision == revision else result
 
 
 @router.get("/{meal_id}")

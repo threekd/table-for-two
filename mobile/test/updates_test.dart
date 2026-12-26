@@ -15,9 +15,22 @@ void main() {
       'download_path': '/api/v1/app-updates/android/20/download',
     };
     expect(BuildInfo(body).code, 20);
+    expect(
+      BuildInfo({
+        ...body,
+        'abi': 'arm64-v8a',
+        'download_path': '${body['download_path']}?abi=arm64-v8a',
+      }).abi,
+      'arm64-v8a',
+    );
     for (final bad in <Map<String, dynamic>>[
       {'download_path': 'https://example.com/20/download'},
       {'channel': 'debug'},
+      {'abi': 'arm64-v8a'},
+      {
+        'abi': 'invalid',
+        'download_path': '${body['download_path']}?abi=invalid',
+      },
       {'platform': 'ios'},
       {'file_size': 0},
       {'sha256': 'invalid'},

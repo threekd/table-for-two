@@ -16,11 +16,14 @@ const rehearsal = kDebugMode && bool.fromEnvironment('TFT_UPDATE_TEST');
 
 class BuildInfo {
   final int code, size;
-  final String name, digest;
+  final String name, digest, path;
+  final String? abi;
   final DateTime published;
   final List<String> notes;
   BuildInfo(Json data)
-    : code = data['version_code'] as int,
+    : path = data['download_path'] as String,
+      abi = data['abi'] as String?,
+      code = data['version_code'] as int,
       name = data['version_name'] as String,
       size = data['file_size'] as int,
       digest = data['sha256'] as String,
@@ -34,7 +37,10 @@ class BuildInfo {
         size > 512 * 1024 * 1024 ||
         !RegExp(r'^\d+\.\d+\.\d+$').hasMatch(name) ||
         !RegExp(r'^[0-9a-f]{64}$').hasMatch(digest) ||
-        data['download_path'] != '/api/v1/$channelPath/$code/download') {
+        (abi != null &&
+            !const ['arm64-v8a', 'armeabi-v7a', 'x86_64'].contains(abi)) ||
+        path !=
+            '/api/v1/$channelPath/$code/download${abi == null ? '' : '?abi=$abi'}') {
       throw const FormatException('更新信息不正确');
     }
   }
@@ -60,6 +66,7 @@ class Updates extends ChangeNotifier {
     'TFT_APP_VERSION',
     defaultValue: '开发版',
   );
+  String query = '';
   int code = 0, bytes = 0;
   double speed = 0;
   bool automatic = true,
@@ -81,6 +88,10 @@ class Updates extends ChangeNotifier {
     final info = await native.invokeMapMethod<String, dynamic>('version');
     name = info!['name'];
     code = info['code'];
+    final abi = info['abi'];
+    if (const ['arm64-v8a', 'armeabi-v7a', 'x86_64'].contains(abi)) {
+      query = '?abi=$abi';
+    }
     folder = Directory('${(await getTemporaryDirectory()).path}/updates');
     await folder.create(recursive: true);
     await for (final file in folder.list(followLinks: false)) {
@@ -103,7 +114,7 @@ class Updates extends ChangeNotifier {
   @override
   void dispose() {
     closed = true;
-    token?.cancel();
+    if (busy) unawaited(pause());
     super.dispose();
   }
 
@@ -114,7 +125,7 @@ class Updates extends ChangeNotifier {
       BuildInfo(r),
   ];
   Future<BuildInfo> latest() async =>
-      BuildInfo(await read('$channelPath/latest'));
+      BuildInfo(await read('$channelPath/latest$query'));
   File get apk => File('${folder.path}/${next!.code}.apk');
   File get partial => File('${folder.path}/${next!.code}.${next!.digest}.part');
   Future<void> check({
@@ -144,8 +155,12 @@ class Updates extends ChangeNotifier {
       if (next != null) {
         if (await apk.exists()) {
           await verify();
-        } else if (await partial.exists()) {
-          bytes = await partial.length();
+        } else {
+          bytes = await savedBytes();
+          if ((await status())['state'] == 'running') {
+            checking = false;
+            unawaited(transfer(attachOnly: true));
+          }
         }
         show = prefs.getInt('$key.shown') != data.code;
       }
@@ -160,7 +175,8 @@ class Updates extends ChangeNotifier {
             'file_size': data.size,
             'published_at': data.published.toUtc().toIso8601String(),
             'sha256': data.digest,
-            'download_path': '/api/v1/$channelPath/${data.code}/download',
+            'download_path': data.path,
+            'abi': data.abi,
             'release_notes': data.notes,
           }),
         );
@@ -217,7 +233,10 @@ class Updates extends ChangeNotifier {
     }
   }
 
-  Future<void> transfer() async {
+  Future<void> transfer({
+    bool allowMetered = false,
+    bool attachOnly = false,
+  }) async {
     if (next == null || busy || checking || closed) return;
     busy = true;
     progress = ready ? '正在核对安装包' : '正在连接';
@@ -242,11 +261,11 @@ class Updates extends ChangeNotifier {
             ? '允许此来源后，请返回再次点「立即安装」'
             : '已打开安装程序，取消后可以重新安装';
       } else {
-        await download(release, cancel);
+        await download(release, cancel, allowMetered, attachOnly);
         if (closed || cancel.isCancelled) return;
         progress = '正在校验安装包';
         changed();
-        await partial.rename(apk.path);
+        speed = 0;
         await verify();
       }
     } catch (e) {
@@ -259,7 +278,7 @@ class Updates extends ChangeNotifier {
         next = null;
         ready = false;
       } else if (e is PlatformException) {
-        message = '无法打开安装程序，请通过网页下载';
+        message = ready ? '无法打开安装程序，请通过网页下载' : '无法启动后台下载，请回到应用重试';
       } else {
         message = '更新中断，请检查网络和可用空间后重试';
       }
@@ -271,59 +290,77 @@ class Updates extends ChangeNotifier {
     }
   }
 
-  Future<void> download(BuildInfo r, CancelToken cancel) async {
-    final file = partial;
-    var offset = await file.exists() ? await file.length() : 0;
-    if (offset == r.size) return;
-    if (offset > r.size) offset = 0;
-    final response = await api.client.get<ResponseBody>(
-      '${session.origin}/api/v1/$channelPath/${r.code}/download',
-      cancelToken: cancel,
-      options: Options(
-        responseType: ResponseType.stream,
-        followRedirects: false,
-        receiveTimeout: const Duration(seconds: 40),
-        headers: {
-          'Authorization': 'Bearer ${session.token}',
-          'Accept-Encoding': 'identity',
-          if (offset > 0) 'Range': 'bytes=$offset-',
-        },
-      ),
-    );
-    if (response.statusCode == 200) {
-      offset = 0;
-    } else if (response.statusCode != 206 ||
-        response.headers.value('content-range') !=
-            'bytes $offset-${r.size - 1}/${r.size}') {
-      cancel.cancel();
-      throw const FormatException('无法续传');
+  List<File> fragments() => [
+    partial,
+    for (int i = 0; i < 4; ++i)
+      File('${folder.path}/${next!.code}.${next!.digest}.$i.chunk'),
+  ];
+
+  Future<int> savedBytes() async {
+    var n = 0;
+    for (final file in fragments()) {
+      if (await file.exists()) n += await file.length();
     }
-    final out = await file.open(
-      mode: offset == 0 ? FileMode.write : FileMode.append,
-    );
-    bytes = offset;
-    progress = '正在下载';
-    final clock = Stopwatch()..start();
-    int tick = 0;
-    try {
-      await for (final chunk in response.data!.stream) {
-        if (closed || cancel.isCancelled) return;
-        if (bytes + chunk.length > r.size) {
-          throw const FormatException('文件长度异常');
-        }
-        await out.writeFrom(chunk);
-        bytes += chunk.length;
-        final ms = clock.elapsedMilliseconds;
-        if (ms - tick > 200) {
-          speed = (bytes - offset) * 1000 / ms / 1048576;
-          tick = ms;
-          changed();
-        }
+    return n;
+  }
+
+  Future<void> pause() async {
+    token?.cancel();
+    await native.invokeMethod('pause');
+  }
+
+  Future<Map<String, dynamic>> status() async => (await native
+      .invokeMapMethod<String, dynamic>('status', {'digest': next!.digest}))!;
+
+  Future<void> download(
+    BuildInfo r,
+    CancelToken cancel,
+    bool allowMetered,
+    bool attachOnly,
+  ) async {
+    if (!attachOnly && (await status())['state'] != 'running') {
+      if (closed || cancel.isCancelled) return;
+      if (await apk.exists()) return;
+      await native.invokeMethod('download', {
+        'code': r.code,
+        'digest': r.digest,
+        'size': r.size,
+        'url': '${session.origin}${r.path}',
+        'token': session.token,
+        'metered': allowMetered,
+      });
+      if (cancel.isCancelled) {
+        await pause();
+      } else {
+        await native.invokeMethod('notifications');
       }
-    } finally {
-      await out.close();
     }
-    if (bytes != r.size) throw const FormatException('下载未完成，请继续下载');
+    final clock = Stopwatch()..start();
+    var tick = 0;
+    var previous = bytes;
+    while (!closed) {
+      final info = await status();
+      bytes = info['bytes'] as int? ?? 0;
+      final ms = clock.elapsedMilliseconds;
+      if (ms - tick >= 1500) {
+        speed = (bytes - previous) * 1000 / (ms - tick) / 1048576;
+        previous = bytes;
+        tick = ms;
+      }
+      progress = info['verifying'] == true ? '正在校验安装包' : '正在下载';
+      changed();
+      switch (info['state']) {
+        case 'done':
+          return;
+        case 'paused':
+          throw const FormatException('下载已暂停，可继续下载');
+        case 'running':
+          break;
+        default:
+          throw const FormatException('下载中断，请检查网络和可用空间后重试');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    }
   }
 
   Future<void> discard() async {
@@ -331,7 +368,9 @@ class Updates extends ChangeNotifier {
     busy = true;
     changed();
     try {
-      if (await partial.exists()) await partial.delete();
+      for (final file in fragments()) {
+        if (await file.exists()) await file.delete();
+      }
       bytes = 0;
       message = '已取消下载';
     } catch (_) {

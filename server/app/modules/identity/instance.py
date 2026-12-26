@@ -31,7 +31,7 @@ def discover(request: Request) -> Instance:
         initialized=key is not None,
         instance_key=key,
         api_majors=[1],
-        features=["favorites", "menu_filters", "meal_table", "journal", "wishes"],
+        features=["favorites", "menu_filters", "meal_table", "meal_overview", "journal", "wishes"],
         limits=Limits(
             markdown_bytes=1024**2,
             image_bytes=15 * 1024**2,

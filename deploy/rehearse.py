@@ -15,7 +15,7 @@ import httpx2 as httpx
 
 ROOT = Path(__file__).resolve().parents[1]
 OLD = "table-for-two:0.1.0-rc.1"
-NEW = "table-for-two:0.3.0"
+NEW = "table-for-two:0.3.4"
 PREFIX = "tft17-" + uuid.uuid4().hex
 OUT = ROOT / ".local/rehearsals" / PREFIX
 PASSWORD = secrets.token_hex(20)
@@ -274,7 +274,7 @@ def inspect_archive(archive, version):
             > 0
         )
         if version == "006":
-            assert m["release"] == "0.3.0"
+            assert m["release"] == "0.3.4"
             assert db.execute(
                 "SELECT count(*) FROM meal_items WHERE meal_id=1 AND is_actual=0"
             ).fetchone() == (1,)

@@ -1,4 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+
+import 'read_cache.dart';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -63,6 +67,53 @@ class Session {
 
 class AccountApi {
   final Dio client;
+  final _caches = <String, ReadCache>{};
+  ReadCache? cacheFor(Session s) {
+    if (!Platform.isAndroid && !Platform.isIOS) return null;
+    final household = s.profile['household']?['instance_key'];
+    final member = s.profile['member']?['id'];
+    if (household is! String || member is! String) return null;
+    final scope = ReadCache.namespace(s.origin, household, member, s.token);
+    return _caches.putIfAbsent(scope, () => ReadCache(scope));
+  }
+
+  Future<void> forgetCaches() async {
+    final caches = _caches.values.toList();
+    _caches.clear();
+    await Future.wait(caches.map((c) => c.retire()));
+  }
+
+  Future<Json> browse(
+    Session s,
+    String path,
+    Duration ttl, {
+    bool force = false,
+    void Function(Json)? stale,
+  }) async {
+    final cache = cacheFor(s);
+    Future<Json> fetch() => call(s.origin, path, session: s, method: 'GET');
+    if (cache == null) return fetch();
+    final generation = cache.generation;
+    final previous = await cache.peek(path);
+    if (previous != null && !force) {
+      if (cache.fresh(previous.time, ttl)) return previous.value;
+      stale?.call(previous.value);
+    }
+    return cache.once(path, () async {
+      try {
+        final data = await fetch();
+        cache.put(path, data, generation);
+        return data;
+      } on AccountError catch (e) {
+        if (e.status == 404 || e.status == 410) await cache.invalidate(path);
+        if (previous != null && !force && e.status == null && stale == null) {
+          return previous.value;
+        }
+        rethrow;
+      }
+    });
+  }
+
   // Installed by the signed-in root. A resumed app can still have old routes.
   Future<bool> Function(Session)? verifyWrite;
   final FlutterSecureStorage storage;
@@ -132,6 +183,26 @@ class AccountApi {
           },
         ),
       );
+      if (session != null && method != 'GET') {
+        final cache = cacheFor(session);
+        if (cache != null) {
+          if (path.startsWith('meals') || path.startsWith('journal')) {
+            await cache.invalidate('overview');
+            await cache.invalidate('journal');
+          } else if (path.endsWith('/favorite') &&
+              result.data is Json &&
+              (result.data as Json)['is_favorite'] is bool) {
+            final saved = result.data as Json;
+            await cache.updateFavorite(
+              saved['dish_id'].toString(),
+              saved['is_favorite'] as bool,
+            );
+          } else if (path.startsWith('dishes')) {
+            await cache.invalidate('dishes?');
+            await cache.invalidate(path.split('/favorite').first);
+          }
+        }
+      }
       if (result.statusCode == 204) return {};
       if ((path == 'categories' || path == 'tags') && result.data is List) {
         return {'items': result.data};
@@ -199,7 +270,7 @@ class AccountApi {
       profile,
       _features(instance, profile),
     );
-    if (expected == null) await _storeSession(restored);
+    if ((await saved())?['token'] == token) await _storeSession(restored);
     return restored;
   }
 
@@ -221,6 +292,7 @@ class AccountApi {
       'favorites',
       'menu_filters',
       'meal_table',
+      'meal_overview',
       'journal',
       'wishes',
     };
@@ -234,6 +306,10 @@ class AccountApi {
     value: jsonEncode({
       'origin': session.origin,
       'token': session.token,
+      if (session.features.isNotEmpty) ...{
+        'profile': session.profile,
+        'features': session.features.toList(),
+      },
       'instance_key': session.profile['household']['instance_key'],
     }),
   );
@@ -248,12 +324,14 @@ class AccountApi {
     await _storeSession(session);
     try {
       final instance = await call(origin, 'instance', method: 'GET');
-      return Session(
+      final signed = Session(
         origin,
         session.token,
         session.profile,
         _features(instance, session.profile),
       );
+      await _storeSession(signed);
+      return signed;
     } on AccountError catch (error) {
       if (error.status == 401) rethrow;
       return session;

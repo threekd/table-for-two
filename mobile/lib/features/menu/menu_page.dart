@@ -84,7 +84,51 @@ class MenuPageState extends State<MenuPage> {
     scroll.addListener(moreIfNear);
     seen = widget.favorites.changes;
     widget.favorites.addListener(saved);
-    refresh();
+    initial();
+  }
+
+  DateTime? fetched;
+  Future<void> initial() async {
+    final cache = repo.api.cacheFor(repo.session);
+    if (cache != null) {
+      final prior = await Future.wait([
+        cache.peek('categories'),
+        cache.peek('tags'),
+        cache.peek('dishes?is_listed=true'),
+      ]);
+      if (!mounted || generation != 0) return;
+      if (prior.every((v) => v != null)) {
+        try {
+          final data = prior[2]!.value;
+          setState(() {
+            categories = {
+              '': '全部',
+              for (final c in rows(prior[0]!.value, 'items'))
+                c['id'] as String: c['name'] as String,
+              'unassigned': '未分类',
+            };
+            tags = {
+              for (final t in rows(prior[1]!.value, 'items'))
+                t['id'] as String: t['name'] as String,
+            };
+            pages[null] = (
+              dishes: rows(data, 'items').map(Dish.new).toList(),
+              next: data['next_cursor'] as String?,
+            );
+          });
+        } catch (_) {}
+      }
+    }
+    if (mounted) await refresh(force: false);
+  }
+
+  void ifStale() {
+    if (!busy &&
+        (fetched == null ||
+            DateTime.now().difference(fetched!) >=
+                const Duration(minutes: 5))) {
+      refresh();
+    }
   }
 
   void saved() {
@@ -120,15 +164,19 @@ class MenuPageState extends State<MenuPage> {
     }
   }
 
-  Future<void> refresh() async {
+  Future<void> refresh({bool force = true}) async {
     final active = pages[category];
     pages.clear();
     if (active != null) pages[category] = active;
     offsets.clear();
-    await load(taxonomy: true);
+    await load(taxonomy: true, force: force);
   }
 
-  Future<void> load({bool more = false, bool taxonomy = false}) async {
+  Future<void> load({
+    bool more = false,
+    bool taxonomy = false,
+    bool force = false,
+  }) async {
     timer?.cancel();
     final request = ++generation;
     final read = widget.favorites.beginRead();
@@ -140,8 +188,8 @@ class MenuPageState extends State<MenuPage> {
     try {
       if (taxonomy || categories.isEmpty) {
         final result = await Future.wait([
-          repo.taxonomy('categories'),
-          repo.taxonomy('tags'),
+          repo.taxonomy('categories', force: force),
+          repo.taxonomy('tags', force: force),
         ]);
         if (!mounted || request != generation) return;
         categories = {'': '全部', ...result.first, 'unassigned': '未分类'};
@@ -160,6 +208,7 @@ class MenuPageState extends State<MenuPage> {
         }
         final page = await repo.list(
           menu: true,
+          force: force,
           category: category,
           search: search.text,
           tags: filters,
@@ -176,6 +225,7 @@ class MenuPageState extends State<MenuPage> {
         }
         cursor = page.next;
       } while (found.isEmpty && cursor != null);
+      if (taxonomy) fetched = DateTime.now();
       consumed[category] = visited;
       WidgetsBinding.instance.addPostFrameCallback((_) => moreIfNear());
       pages[category] = (dishes: found.values.toList(), next: cursor);
@@ -567,12 +617,7 @@ class MenuPageState extends State<MenuPage> {
                 TextButton(onPressed: clear, child: const Text('清空筛选')),
             ],
           ),
-        SizedBox(
-          height: 2,
-          child: (busy && items.isNotEmpty) || widget.opening
-              ? const LinearProgressIndicator()
-              : null,
-        ),
+        SizedBox(height: 2, child: widget.opening ? const DelayedBar() : null),
         if (failed && items.isNotEmpty && page?.next == null)
           Notice('刷新失败，已保留原内容 · 重试', manualRefresh),
         Expanded(
@@ -642,12 +687,17 @@ class MenuPageState extends State<MenuPage> {
                                       duration: const Duration(
                                         milliseconds: 150,
                                       ),
-                                      child: chosen
-                                          ? Swash(
-                                              color: style.accent,
-                                              child: title,
-                                            )
-                                          : title,
+                                      child: Swash(
+                                        key: ValueKey(chosen),
+                                        color: chosen
+                                            ? style.accent
+                                            : Colors.transparent,
+                                        horizontalPadding:
+                                            entry.value.characters.length >= 4
+                                            ? 0
+                                            : 8,
+                                        child: title,
+                                      ),
                                     ),
                                   ),
                                 ),

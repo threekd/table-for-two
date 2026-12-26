@@ -40,6 +40,12 @@ android {
     }
 
     buildTypes {
+        if (project.findProperty("target")?.toString()?.endsWith("performance.dart") == true) {
+            getByName("profile") {
+                applicationIdSuffix = ".p01"
+                signingConfig = signingConfigs.getByName("debug")
+            }
+        }
         debug {
             applicationIdSuffix = if (visualLab) ".visual" else if (updateTest) ".updatecheck" else if (pairTest) ".pair16" else ".debug"
         }

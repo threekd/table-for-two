@@ -216,15 +216,105 @@ class MealTable extends ChangeNotifier {
     await refresh(select: select);
   }
 
+  String? _appliedRevision;
+  Future<void> refreshIfStale() async {
+    if (lastRead != null &&
+        error == null &&
+        DateTime.now().difference(lastRead!) < const Duration(seconds: 10)) {
+      return;
+    }
+    await refresh();
+  }
+
+  MealList decodePage(Json raw) => (
+    today: raw['household_today'] as String,
+    meals: [for (final item in raw['items']) Meal(item)],
+  );
+
+  // Rehydrate only the first view. Explicit selection and every write still
+  // resolve against the live server and the server-owned revision.
+  void restoreSnapshot(Json raw, DateTime stamp) {
+    final page = decodePage(raw['current']);
+    final prior = decodePage(raw['earlier']);
+    final details = raw['details'] as Json;
+    Meal? full(Meal? m) =>
+        m != null && details[m.id] != null ? Meal(details[m.id]) : null;
+    today = page.today;
+    todayMeals = page.meals;
+    earlier = prior.meals;
+    cooking = full(activeMeals.firstOrNull);
+    cookingId = cooking?.id;
+    current = full(
+      todayMeals.where((m) => m.active).firstOrNull ?? todayMeals.firstOrNull,
+    );
+    lastRead = stamp;
+    notifyListeners();
+  }
+
   Future<void> refresh({String? select}) async {
     if (_disposed || saving || (loading && select == null)) return;
     final epoch = ++_epoch;
     loading = true;
-    notifyListeners();
+    final visibleLoad = lastRead == null || select != null;
+    if (visibleLoad) notifyListeners();
+    bool unchanged = false;
     try {
-      final page = await api.list();
+      Json? snapshot;
+      final cache = api.api.cacheFor(api.session);
+      if (api.session.features.contains('meal_overview')) {
+        final generation = cache?.generation;
+        final saved = await cache?.peek('overview');
+        if (epoch != _epoch) return;
+        if (saved != null && lastRead == null && select == null) {
+          try {
+            restoreSnapshot(saved.value, saved.time);
+          } catch (_) {}
+        }
+        final path = Uri(
+          path: 'meals/overview',
+          queryParameters: {
+            'selected': ?(select ?? current?.id),
+            'cooking': ?cookingId,
+            'revision': ?saved?.value['revision'] as String?,
+          },
+        ).toString();
+        final response = await api.request(path);
+        if (epoch != _epoch) return;
+        if (!visibleLoad &&
+            error == null &&
+            saved != null &&
+            response['revision'] == saved.value['revision'] &&
+            response['current'] == null &&
+            _appliedRevision == response['revision']) {
+          lastRead = DateTime.now();
+          unchanged = true;
+          return;
+        }
+        if (response['revision'] != null) {
+          snapshot = response['current'] == null ? saved?.value : response;
+          if (snapshot?['current']?['next_cursor'] != null ||
+              snapshot?['earlier']?['next_cursor'] != null) {
+            snapshot = null;
+          } else if (snapshot != null &&
+              cache != null &&
+              response['current'] != null) {
+            cache.put('overview', snapshot, generation!);
+          }
+        }
+      }
+      final page = snapshot == null
+          ? await api.list()
+          : decodePage(snapshot['current']);
       if (epoch != _epoch) return;
-      final old = await api.list(earlier: true, day: page.today);
+      final old = snapshot == null
+          ? await api.list(earlier: true, day: page.today)
+          : decodePage(snapshot['earlier']);
+      Future<Meal> read(String key) async {
+        final row = snapshot?['details']?[key];
+        if (row != null) return Meal(row);
+        return api.get(key);
+      }
+
       if (epoch != _epoch) return;
       final id =
           select ??
@@ -235,7 +325,7 @@ class MealTable extends ChangeNotifier {
       String? notice;
       if (id != null) {
         try {
-          detail = await api.get(id);
+          detail = await read(id);
         } on AccountError catch (e) {
           if (e.status != 410) rethrow;
           notice = '原餐次已放弃，请重新选择';
@@ -256,7 +346,7 @@ class MealTable extends ChangeNotifier {
       Meal? kitchen;
       if (next != null) {
         try {
-          kitchen = next.id == id ? detail : await api.get(next.id);
+          kitchen = next.id == id ? detail : await read(next.id);
           if (kitchen?.active == false) kitchen = null;
         } on AccountError catch (e) {
           if (e.status != 410) rethrow;
@@ -272,7 +362,7 @@ class MealTable extends ChangeNotifier {
           select == null) {
         // Yesterday's completed meals disappear from both lists.
         try {
-          if (!(await api.get(prior)).active && epoch == _epoch) {
+          if (!(await read(prior)).active && epoch == _epoch) {
             finishedId = prior;
           }
         } on AccountError catch (e) {
@@ -280,6 +370,7 @@ class MealTable extends ChangeNotifier {
         }
         if (epoch != _epoch) return;
       }
+      _appliedRevision = snapshot?['revision'];
       today = page.today;
       todayMeals = page.meals;
       earlier = old.meals;
@@ -316,7 +407,7 @@ class MealTable extends ChangeNotifier {
     } finally {
       if (epoch == _epoch) {
         loading = false;
-        notifyListeners();
+        if (!unchanged) notifyListeners();
       }
     }
   }
@@ -331,6 +422,7 @@ class MealTable extends ChangeNotifier {
     if (saving || _disposed) throw const AccountError('请稍候');
     _epoch++;
     loading = false;
+    _appliedRevision = null;
     saving = true;
     notifyListeners();
     try {

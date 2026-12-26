@@ -55,6 +55,7 @@ Future<void> showUpdate(BuildContext context, Updates u) async {
                   Text(
                     '${(fraction * 100).floor()}% · ${(u.bytes / 1048576).toStringAsFixed(1)} / ${(r.size / 1048576).toStringAsFixed(1)} MB',
                   ),
+                  if (u.busy && !u.ready) const Text('可切换应用或锁屏，下载完成后请返回安装。'),
                   if (u.busy && u.speed > 0)
                     Text('${u.speed.toStringAsFixed(1)} MB/s'),
                 ],
@@ -65,7 +66,8 @@ Future<void> showUpdate(BuildContext context, Updates u) async {
               if (r != null && !u.busy)
                 FilledButton(
                   onPressed: () async {
-                    if (!u.ready && await u.metered()) {
+                    final metered = !u.ready && await u.metered();
+                    if (metered) {
                       if (!ctx.mounted) return;
                       final yes = await showDialog<bool>(
                         context: ctx,
@@ -88,7 +90,7 @@ Future<void> showUpdate(BuildContext context, Updates u) async {
                       );
                       if (yes != true) return;
                     }
-                    if (ctx.mounted) await u.transfer();
+                    if (ctx.mounted) await u.transfer(allowMetered: metered);
                   },
                   child: Text(
                     u.ready
@@ -100,7 +102,7 @@ Future<void> showUpdate(BuildContext context, Updates u) async {
                 ),
               if (u.busy && !u.ready)
                 TextButton(
-                  onPressed: () => u.token?.cancel(),
+                  onPressed: u.pause,
                   child: const Text('暂停下载'),
                 ),
               if (!u.busy && !u.ready && u.bytes > 0)

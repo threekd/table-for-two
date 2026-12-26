@@ -75,6 +75,13 @@ class Meal(MealSummary):
     photos: list[Media]
 
 
+class Overview(BaseModel):
+    revision: str
+    current: MealPage | None = None
+    earlier: MealPage | None = None
+    details: dict[str, Meal] | None = None
+
+
 class ItemAdd(Input):
     dish_id: Id
     note: Note = None

@@ -24,6 +24,35 @@ class Notice extends StatelessWidget {
   );
 }
 
+class DelayedBar extends StatefulWidget {
+  const DelayedBar({super.key});
+  @override
+  State<DelayedBar> createState() => _DelayedBarState();
+}
+
+class _DelayedBarState extends State<DelayedBar> {
+  late final Timer timer;
+  bool visible = false;
+  @override
+  void initState() {
+    super.initState();
+    timer = Timer(
+      const Duration(milliseconds: 300),
+      () => setState(() => visible = true),
+    );
+  }
+
+  @override
+  void dispose() {
+    timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      visible ? const LinearProgressIndicator() : const SizedBox.shrink();
+}
+
 class LoadingPaper extends StatefulWidget {
   const LoadingPaper({super.key});
   @override
