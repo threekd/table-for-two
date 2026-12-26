@@ -7,7 +7,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 def main():
     root = Path(__file__).resolve().parent
-    dest = root.parent / ".local/release-034/tft.pyz"
+    dest = root.parent / ".local/release-039/tft.pyz"
     dest.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(dest, "w") as z:
         z.writestr(ZipInfo("__main__.py"), "import tft\ntft.entry()\n")

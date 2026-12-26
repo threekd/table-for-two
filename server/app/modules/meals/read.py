@@ -128,6 +128,8 @@ def paginate(db, query, scope, order, limit, cursor):
         query = query.where(
             tuple_(c.meal_date, order, c.id) < (day, int(stamp), int(identifier))
         )
+    if order.key == "meal_slot":
+        query = query.add_columns(order)
     rows = db.execute(
         query.order_by(c.meal_date.desc(), order.desc(), c.id.desc()).limit(limit + 1)
     ).all()

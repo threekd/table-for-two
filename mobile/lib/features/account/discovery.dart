@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +10,10 @@ enum ConnectionStatus {
   ready('欢迎回来'),
   incompatible('版本不兼容，请更新应用或检查服务端版本'),
   timeout('连接超时，请检查网络后重试'),
+  certificate('无法确认服务器身份，请检查地址或联系管理员'),
+  maintenance('服务暂时不可用，请稍后重试'),
+  missing('未找到餐桌服务，请检查服务器地址'),
+  server('餐桌服务异常，请稍后重试'),
   failed('无法连接餐桌，请检查地址和网络');
 
   const ConnectionStatus(this.message);
@@ -15,7 +21,15 @@ enum ConnectionStatus {
 }
 
 Uri? endpoint(String input, {bool debug = kDebugMode}) {
-  final uri = Uri.tryParse(input.trim());
+  final value = input.trim();
+  if (value.contains(RegExp(r'[\\\s@%]')) ||
+      !RegExp(
+        r'^https?://(?:\[[0-9a-fA-F:.]+\]|[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)(?::\d+)?/?$',
+        caseSensitive: false,
+      ).hasMatch(value)) {
+    return null;
+  }
+  final uri = Uri.tryParse(value);
   if (uri == null ||
       uri.host.isEmpty ||
       uri.userInfo.isNotEmpty ||
@@ -66,10 +80,22 @@ final probeProvider = Provider<Probe>((ref) {
   return (uri) async {
     try {
       final result = await dio.getUri<Object?>(uri);
-      return result.statusCode == 200
-          ? classify(result.data)
-          : ConnectionStatus.failed;
+      if (result.statusCode != 200 || result.data is! Map) {
+        return ConnectionStatus.missing;
+      }
+      return classify(result.data);
     } on DioException catch (e) {
+      if (e.error is HandshakeException ||
+          e.type == DioExceptionType.badCertificate) {
+        return ConnectionStatus.certificate;
+      }
+      final status = e.response?.statusCode;
+      if (status == 503) return ConnectionStatus.maintenance;
+      if (status != null) {
+        return status >= 500
+            ? ConnectionStatus.server
+            : ConnectionStatus.missing;
+      }
       return switch (e.type) {
         DioExceptionType.connectionTimeout ||
         DioExceptionType.receiveTimeout ||

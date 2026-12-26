@@ -67,7 +67,7 @@ def test_directory_and_replace(kitchen):
     assert p.get("about").json()["release"]
     page = p.get("household/members?limit=1").json()
     assert page["total"] == 2
-    assert set(page["items"][0]) == {"id", "nickname", "avatar_id"}
+    assert set(page["items"][0]) == {"id", "nickname", "avatar_id","avatar_preset"}
     assert (
         p.get("household/members", params={"cursor": page["next_cursor"]}).json()[
             "items"
@@ -191,3 +191,21 @@ def test_terminal(kitchen, monkeypatch):
         headers=h,
         json={"client_kind": "web", "username": "alice", "password": password},
     ).is_success
+
+
+def test_preset(kitchen):
+    web, _, phone = kitchen
+    patch = {"rev": 1, "avatar_preset": "rice-shy"}
+    assert phone.patch("me", json=patch).is_success
+    assert phone.patch("me", json=patch).status_code == 409
+    assert (
+        phone.patch("me", json={"rev": 2, "avatar_preset": "unknown"}).status_code
+        == 422
+    )
+    saved = phone.patch("me", json={"rev": 2, "nickname": "A", "avatar_id": None})
+    assert saved.json()["member"]["avatar_preset"] == "rice-shy"
+    assert (
+        web.get("household/members").json()["items"][-1]["avatar_preset"] == "rice-shy"
+    )
+    assert phone.patch("me", json={"rev": 3, "avatar_preset": None}).is_success
+    assert phone.get("me").json()["member"]["avatar_preset"] is None

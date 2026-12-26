@@ -23,20 +23,23 @@ class MenuPage extends StatefulWidget {
     this.draft,
     this.onSubmit,
     this.onWish,
+    this.onHistory,
     this.verify,
     this.existing,
+    this.heading,
     this.detailAction,
     this.pickOne,
   });
   final Favorites favorites;
   final Future<bool> Function()? verify;
   final ValueChanged<Dish> onRecipe;
-  final ValueChanged<Dish>? pickOne;
+  final ValueChanged<Dish>? pickOne, onHistory;
   final VoidCallback onLibrary;
   final bool opening;
   final VoidCallback? onSearchChanged;
   final MenuDraft? draft;
   final VoidCallback? onSubmit, onWish;
+  final String? heading;
   final Widget? Function(Dish dish)? existing;
   final Widget? Function(BuildContext context, Dish dish)? detailAction;
   @override
@@ -432,6 +435,9 @@ class MenuPageState extends State<MenuPage> {
         widget.favorites,
         draft: widget.draft,
         scroll: controller,
+        onHistory: widget.onHistory == null
+            ? null
+            : () => widget.onHistory!(dish),
         existing:
             widget.detailAction?.call(ctx, dish) ?? widget.existing?.call(dish),
         failure: failure,
@@ -518,7 +524,7 @@ class MenuPageState extends State<MenuPage> {
                           color: style.marker,
                           underline: true,
                           child: Text(
-                            '今天想吃什么？',
+                            widget.heading ?? '今天想吃什么？',
                             style: style.heading(titleSize),
                           ),
                         ),
@@ -873,7 +879,9 @@ class MenuPageState extends State<MenuPage> {
                 large,
               ),
             ),
-            if (widget.draft != null)
+            if (widget.pickOne != null && widget.existing != null)
+              widget.existing!(dish) ?? const Icon(Icons.add_circle_outline)
+            else if (widget.draft != null)
               widget.existing?.call(dish) ?? PickButton(widget.draft!, dish),
           ],
         ),

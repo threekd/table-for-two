@@ -84,7 +84,7 @@ def test_upgrade_and_legacy_archive(tmp_path, monkeypatch):
         migrate(engine)
         assert before == original_rows(path)
         summary, keys = inventory(path)
-        assert summary["schema"] == "006" and len(keys) == 1
+        assert summary["schema"] == "007" and len(keys) == 1
         assert all(summary["counts"][name] == 0 for name in ADDITIONS)
         assert phone.get("me").is_success and admin.get("me").is_success
         assert phone.get("dishes/1/imports/1/original").content == old
@@ -137,11 +137,11 @@ def test_ddl_failure_rolls_back_and_blocks_startup(tmp_path):
     fresh.dispose()
     assert structure(clean) == structure(path)
     with closing(sqlite3.connect(clean)) as db:
-        assert schema(db) == "006"
+        assert schema(db) == "007"
         assert db.execute(
             "SELECT count(*) FROM sqlite_master WHERE type='table' AND name NOT IN ('alembic_version','sqlite_sequence')"
-        ).fetchone() == (18,)
-        db.execute("UPDATE alembic_version SET version_num='007'")
+        ).fetchone() == (19,)
+        db.execute("UPDATE alembic_version SET version_num='008'")
         db.commit()
     with pytest.raises(ValueError, match="Unsupported schema"):
         backup(clean, BytesIO())
@@ -230,7 +230,7 @@ def test_constraints_queries_and_full_archive(kitchen, tmp_path):
     backup(path, archive)
     with ZipFile(archive) as z:
         manifest = json.loads(z.read("manifest.json"))
-        assert manifest["schema"] == "006"
+        assert manifest["schema"] == "007"
         assert [manifest["counts"][t] for t in ADDITIONS] == [1, 3, 2, 1, 1]
     target = tmp_path / "restored" / "copy.db"
     target.parent.mkdir()
@@ -355,7 +355,7 @@ def test_wrong_manifest_rejected_before_restore(kitchen, tmp_path, field):
     assert not list(target.iterdir())
 
 
-@pytest.mark.parametrize("version", ["004", "005"])
+@pytest.mark.parametrize("version", ["004", "005", "006"])
 def test_restore_with_tags(tmp_path, version):
     path = tmp_path / "before.db"
     engine = database(path)
@@ -376,7 +376,7 @@ def test_restore_with_tags(tmp_path, version):
     migrate(engine)
     engine.dispose()
     with closing(sqlite3.connect(target / "family.sqlite3")) as db:
-        assert schema(db) == "006"
+        assert schema(db) == "007"
         assert db.execute("SELECT name,rev,tone FROM tags").fetchall() == [
             ("A", 2, None)
         ]

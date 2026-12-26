@@ -1,3 +1,5 @@
+import 'table_controls.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../design/recipe_style.dart';
@@ -117,6 +119,7 @@ class _CompletePageState extends State<CompletePage> {
     f();
   });
 
+  final Map<String, Dish> additions = {};
   Future<void> supplement() async {
     final key = GlobalKey<MenuPageState>();
     final theme = Theme.of(context);
@@ -142,6 +145,19 @@ class _CompletePageState extends State<CompletePage> {
                 favorites: widget.favorites,
                 onLibrary: () => Navigator.pop(ctx),
                 onRecipe: (d) => Navigator.pop(ctx, d),
+                heading: '选择实际做的菜',
+                existing: (d) {
+                  final row = list.rows.where((i) => i.id == d.id).firstOrNull;
+                  if (row == null) {
+                    return const PenIcon('add', Icons.add_circle_outline);
+                  }
+                  return Swash(
+                    color: row.selected
+                        ? RecipeStyle.of(context).accent
+                        : Colors.transparent,
+                    child: Text(row.selected ? '已勾' : '恢复'),
+                  );
+                },
                 pickOne: (d) => Navigator.pop(ctx, d),
               ),
             ),
@@ -150,7 +166,10 @@ class _CompletePageState extends State<CompletePage> {
       ),
     );
     if (!mounted || dish == null || ended != null) return;
-    setState(() => list.add(dish));
+    additions[dish.id] = dish;
+    final already = list.rows.any((r) => r.id == dish.id && r.selected);
+    if (!already) setState(() => list.add(dish));
+    feedbackNote(context, already ? '${dish.name}已在清单中' : '已勾选${dish.name}');
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ctx = keys[dish.id]?.currentContext;
       if (mounted && ctx != null) Scrollable.ensureVisible(ctx, alignment: .45);
@@ -266,69 +285,84 @@ class _CompletePageState extends State<CompletePage> {
   Widget itemRow(ActualDish item, int index) {
     final style = RecipeStyle.of(context);
     final dish = list.meal.byDish(item.id);
+    final extra = additions[item.id];
+    final hints = [
+      if (dish == null) '临时补菜' else if (dish.skipped) '原计划不做',
+      ?item.note,
+      ?item.change,
+    ].join(' · ');
     return Ink(
       key: keys.putIfAbsent(item.id, GlobalKey.new),
-      decoration: BoxDecoration(
-        color: item.change == null ? null : style.accent.withValues(alpha: .45),
-        border: Border(
-          bottom: BorderSide(color: style.rule.withValues(alpha: .3)),
-        ),
-      ),
-      child: Row(
+      color: item.change == null ? null : style.accent.withValues(alpha: .45),
+      child: Column(
         children: [
-          Expanded(
-            child: CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              title: Row(
-                children: [
-                  if (dish != null &&
-                      (dish.cover != null || dish.cutout != null) &&
-                      MediaQuery.sizeOf(context).width >= 360)
-                    DishPicture(
-                      name: dish.name,
-                      width: 46,
-                      cover: dish.cover,
-                      cutout: dish.cutout,
-                      fetch: widget.favorites.repository.thumbnail,
+          Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  onTap: () => change(() => item.selected = !item.selected),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    child: Row(
+                      children: [
+                        Checkbox(
+                          value: item.selected,
+                          onChanged: (v) => change(() => item.selected = v!),
+                        ),
+                        DishPicture(
+                          name: item.name,
+                          width: MediaQuery.sizeOf(context).width < 350
+                              ? 42
+                              : 54,
+                          cover: dish?.cover ?? extra?.cover,
+                          cutout: dish?.cutout ?? extra?.cutout,
+                          fetch: widget.favorites.repository.thumbnail,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(item.name, style: style.heading(18)),
+                              if (hints.isNotEmpty)
+                                Text(
+                                  hints,
+                                  style: TextStyle(
+                                    color: style.muted,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                  Expanded(child: Text(item.name)),
+                  ),
+                ),
+              ),
+              TableMore<int>(
+                tooltip: '核对${item.name}',
+                choices: [
+                  const (-1, 'edit', Icons.edit_outlined, '口味备注'),
+                  if (index > 0) (index - 1, 'up', Icons.arrow_upward, '上移'),
+                  if (index < list.rows.length - 1)
+                    (index + 1, 'down', Icons.arrow_downward, '下移'),
                 ],
+                onSelected: (to) {
+                  if (!mounted || saving || unknown || ended != null) return;
+                  if (to < 0) {
+                    edit(item);
+                    return;
+                  }
+                  change(() {
+                    list.rows.remove(item);
+                    list.rows.insert(to, item);
+                  });
+                },
               ),
-              value: item.selected,
-              subtitle: Text(
-                [
-                  if (list.meal.byDish(item.id) == null)
-                    '临时补菜'
-                  else if (list.meal.byDish(item.id)!.skipped)
-                    '原计划不做',
-                  ?item.note,
-                  ?item.change,
-                ].join(' · '),
-              ),
-              onChanged: (v) => change(() => item.selected = v!),
-            ),
+            ],
           ),
-          IconButton(
-            tooltip: '备注${item.name}',
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: () => edit(item),
-          ),
-          if (list.rows.length > 1)
-            PopupMenuButton<int>(
-              tooltip: '调整${item.name}顺序',
-              icon: const Icon(Icons.swap_vert),
-              onSelected: (to) => change(() {
-                list.rows.removeAt(index);
-                list.rows.insert(to, item);
-              }),
-              itemBuilder: (_) => [
-                if (index > 0)
-                  PopupMenuItem(value: index - 1, child: const Text('上移')),
-                if (index < list.rows.length - 1)
-                  PopupMenuItem(value: index + 1, child: const Text('下移')),
-              ],
-            ),
+          const PaperRule(),
         ],
       ),
     );
@@ -385,11 +419,19 @@ class _CompletePageState extends State<CompletePage> {
                             Row(
                               children: [
                                 Expanded(
-                                  child: Text(
-                                    '开饭核对 · ${list.meal.name}',
-                                    style: style.heading(22),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
+                                  child: Row(
+                                    children: [
+                                      const Flexible(child: PaperTitle('开饭啦！')),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          '${list.meal.date.substring(5).replaceFirst("-", "月")}日 · ${list.meal.name}',
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          textAlign: TextAlign.right,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                                 IconButton(
@@ -411,7 +453,7 @@ class _CompletePageState extends State<CompletePage> {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 Text(
-                                  '${list.meal.date} · 只勾选实际做了的菜',
+                                  '实际做了哪些菜？',
                                   style: TextStyle(color: style.muted),
                                 ),
                                 if (list.meal.note != null)
@@ -423,13 +465,33 @@ class _CompletePageState extends State<CompletePage> {
                                   icon: const Icon(Icons.add),
                                   label: const Text('补一道菜'),
                                 ),
+                                const SizedBox(height: 10),
                                 const PaperRule(),
-                                const PaperTitle('给这顿饭留张合照'),
+                                const SizedBox(height: 12),
+                                const Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: PaperTitle('给这顿饭留张合照'),
+                                ),
+                                const SizedBox(height: 8),
                                 PhotoPicker(
                                   table: table,
                                   photos: photos,
                                   pick: widget.pick,
-                                  changed: () => change(() {}),
+                                  changed: () {
+                                    change(() {});
+                                    WidgetsBinding.instance
+                                        .addPostFrameCallback((_) {
+                                          if (mounted && scroll.hasClients) {
+                                            scroll.animateTo(
+                                              scroll.position.maxScrollExtent,
+                                              duration: const Duration(
+                                                milliseconds: 220,
+                                              ),
+                                              curve: Curves.easeOut,
+                                            );
+                                          }
+                                        });
+                                  },
                                   busy: (v) => setState(() => uploading = v),
                                 ),
                                 const SizedBox(height: 18),

@@ -134,7 +134,7 @@ void main() {
       await tap(find.textContaining('重试'));
       await tap(find.text('食材清单'));
       await tap(find.byType(Checkbox).first);
-      await tap(find.text('备菜'));
+      await tap(find.text('准备工作'));
       expect(find.byType(Checkbox), findsNothing);
       final list = find.byType(SingleChildScrollView).first;
       await tester.drag(list, const Offset(0, -325));
@@ -143,15 +143,15 @@ void main() {
       expect(before, inInclusiveRange(0, 720));
       await tap(find.byTooltip('阅读设置'));
       await tap(find.text('现代极简'));
-      await tap(find.text('完成'));
+      await tap(find.byTooltip('关闭'));
       expect(tester.getTopLeft(find.text('调味')).dy, closeTo(before, 6));
       await tap(find.byTooltip('阅读设置'));
       await tap(find.text('特大'));
-      await tap(find.text('完成'));
+      await tap(find.byTooltip('关闭'));
       expect(prefs.saved, (theme: Appearance.minimal, size: PrintSize.extra));
       await tester.drag(list, const Offset(0, 950));
       await tester.pumpAndSettle();
-      await tap(find.text('备菜'));
+      await tap(find.text('准备工作'));
       expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, true);
       expect(find.text('调料'), findsNothing);
       await tap(find.byType(BackButton));
@@ -216,7 +216,8 @@ void main() {
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('生抽 15ml', findRichText: true), findsNWidgets(10));
+      expect(find.textContaining('生抽 15ml'), findsNWidgets(10));
+      expect(find.text('生抽 15ml', findRichText: true), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

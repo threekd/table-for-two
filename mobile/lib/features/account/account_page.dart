@@ -4,7 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
-import '../../design/bowls.dart';
+import '../../design/recipe_style.dart';
+import '../../design/feedback.dart';
+
+import 'package:timezone/data/latest_all.dart' as zones;
+import 'package:timezone/timezone.dart' as tz;
+
+import 'entry_ui.dart';
+import 'invitation_sheet.dart';
 import '../recipes/appearance.dart';
 import '../recipes/library.dart';
 import 'account_api.dart';
@@ -13,7 +20,7 @@ import 'discovery.dart';
 import 'scan_page.dart';
 import 'settings_page.dart';
 
-enum Stage { restore, connect, create, login, paste, join, reset, home }
+enum Stage { restore, connect, create, login, setup, join, reset, home }
 
 class AccountPage extends ConsumerStatefulWidget {
   const AccountPage({super.key});
@@ -29,8 +36,14 @@ class _AccountPageState extends ConsumerState<AccountPage> {
       username = TextEditingController(),
       password = TextEditingController(),
       link = TextEditingController();
+  final confirm = TextEditingController();
+  TextEditingController? invalid;
+  Appearance appearance = Appearance.journal;
+  String? priorOrigin, knownName, knownOrigin, priorUser;
+  Stage source = Stage.connect;
   Stage stage = Stage.restore;
   bool busy = false;
+  String? loginNotice;
   String? error, origin, inviteToken, family, issued, expiry;
   Session? session;
   int generation = 0;
@@ -88,15 +101,25 @@ class _AccountPageState extends ConsumerState<AccountPage> {
   void initState() {
     super.initState();
     api.verifyWrite = verify;
+    loadStyle();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) restore();
     });
   }
 
+  Future<void> loadStyle() async {
+    try {
+      final value = await LocalAppearance().read();
+      if (mounted) setState(() => appearance = value.theme);
+    } catch (_) {
+      /* Keep journal when preferences are unavailable. */
+    }
+  }
+
   @override
   void dispose() {
     api.verifyWrite = null;
-    for (final c in [code, name, zone, username, password, link]) {
+    for (final c in [code, name, zone, username, password, link, confirm]) {
       c.dispose();
     }
     super.dispose();
@@ -107,6 +130,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
     FocusScope.of(context).unfocus();
     setState(() {
       busy = true;
+      invalid = null;
       error = null;
     });
     try {
@@ -115,6 +139,11 @@ class _AccountPageState extends ConsumerState<AccountPage> {
       if (!mounted) return;
       if (e.status == 401 && (session != null || stage == Stage.restore)) {
         await clear();
+      }
+      if (stage != Stage.home && e.message.contains('用户名已')) invalid = username;
+      if (stage == Stage.create && e.message.contains('初始化码')) {
+        stage = Stage.setup;
+        invalid = code;
       }
       error = e.message;
     } on Exception {
@@ -126,12 +155,26 @@ class _AccountPageState extends ConsumerState<AccountPage> {
 
   void go(Stage next) {
     if (!mounted) return;
-    name.clear();
-    zone.text = 'Asia/Shanghai';
-    code.clear();
+    loginNotice = null;
+    invalid = null;
+    if (next != Stage.create && next != Stage.setup) {
+      name.clear();
+      zone.text = 'Asia/Shanghai';
+      code.clear();
+    }
+    if (next == Stage.home) {
+      knownName = session!.household;
+      knownOrigin = origin;
+    }
+    confirm.clear();
     password.clear();
     link.clear();
-    username.clear();
+    if (!((next == Stage.reset && stage == Stage.login) ||
+        (next == Stage.login && stage == Stage.reset) ||
+        (next == Stage.setup && stage == Stage.create) ||
+        (next == Stage.create && stage == Stage.setup))) {
+      username.clear();
+    }
     if (next != Stage.join) {
       inviteToken = null;
       family = null;
@@ -193,40 +236,203 @@ class _AccountPageState extends ConsumerState<AccountPage> {
     if (mounted) {
       Navigator.of(context).popUntil((route) => route.isFirst);
     }
+    if (session != null) {
+      knownName = session!.household;
+      knownOrigin = origin;
+    }
     session = null;
+    loadStyle();
     go(Stage.login);
     await api.remember(origin!);
     await api.forgetCaches();
   }
 
-  Future<void> inspect(String raw) => run(() async {
-    final parsed = parseInvitation(raw);
-    if (parsed == null) throw const AccountError('邀请链接格式不正确');
-    final state = await ref.read(probeProvider)(endpoint(parsed.origin)!);
-    if (state != ConnectionStatus.ready) {
-      throw AccountError(
-        state == ConnectionStatus.empty ? '这张餐桌尚未创建' : state.message,
-      );
-    }
-    final info = await api.call(
-      parsed.origin,
-      'invitations/inspect',
-      data: {'token': parsed.token},
+  Future<void> openInvite([String initial = '']) async {
+    if (busy) return;
+    final result = await showModalBottomSheet<CheckedInvite>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => Theme(
+        data: RecipeStyle.theme(appearance),
+        child: InvitationSheet(
+          api,
+          ref.read(probeProvider),
+          origin ?? defaultServer,
+          initial,
+        ),
+      ),
     );
-    origin = parsed.origin;
-    inviteToken = parsed.token;
-    family = info['household_name'];
+    if (!mounted || result == null) return;
+    source = stage;
+    priorOrigin = origin;
+    priorUser = username.text;
+    origin = result.link.origin;
+    inviteToken = result.link.token;
+    family = result.family;
     go(Stage.join);
-  });
+  }
 
   Future<void> scan() async {
-    final raw = await Navigator.push<String>(
+    final value = await Navigator.push<String>(
       context,
-      MaterialPageRoute(builder: (_) => const ScanPage()),
+      MaterialPageRoute(
+        builder: (_) =>
+            Theme(data: RecipeStyle.theme(appearance), child: const ScanPage()),
+      ),
     );
-    if (raw != null && mounted) {
-      go(Stage.paste);
-      await inspect(raw);
+    if (mounted && value != null) await openInvite(value);
+  }
+
+  Future<void> special(String raw) async {
+    FocusScope.of(context).unfocus();
+    final invite = parseInvitation(raw);
+    final address = endpoint(
+      Uri.tryParse(raw)?.removeFragment().toString() ?? '',
+    )?.origin;
+    final reset = address != null && resetToken(raw, address) != null;
+    if (invite == null && !reset) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('请检查链接是否完整')));
+      return;
+    }
+    if (!await confirmNote(
+          context,
+          title: reset ? '发现密码重置链接' : '发现餐桌邀请',
+          explanation: '来自 $address\n请核对服务器地址。',
+          action: reset ? '重置密码' : '使用邀请',
+          keep: '取消',
+        ) ||
+        !mounted) {
+      return;
+    }
+    if (!reset) {
+      await openInvite(raw);
+      return;
+    }
+    if ((origin ?? defaultServer).isNotEmpty &&
+        address != (origin ?? defaultServer)) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('请先连接发出重置链接的服务器')));
+      return;
+    }
+    priorOrigin = origin;
+    source = Stage.connect;
+    origin = address;
+    go(Stage.reset);
+    link.text = raw;
+  }
+
+  void fail(TextEditingController target, String message) {
+    setState(() {
+      error = message;
+      invalid = target;
+    });
+  }
+
+  Future<void> back() async {
+    if (busy) return;
+    if (stage == Stage.create) {
+      go(Stage.setup);
+      return;
+    }
+    if (stage == Stage.setup &&
+        (code.text.isNotEmpty ||
+            name.text.isNotEmpty ||
+            zone.text != 'Asia/Shanghai')) {
+      if (!await confirmNote(
+            context,
+            title: '放弃创建餐桌？',
+            explanation: '本次填写的初始化资料将被清除。',
+            action: '放弃创建',
+          ) ||
+          !mounted) {
+        return;
+      }
+    }
+    if (stage == Stage.join || stage == Stage.reset) {
+      final joined = stage == Stage.join;
+      origin = priorOrigin;
+      go(source);
+      if (joined && source == Stage.login) username.text = priorUser ?? '';
+    } else {
+      go(Stage.connect);
+    }
+  }
+
+  void next() {
+    if (code.text.trim().isEmpty) return fail(code, '请输入部署者提供的初始化码');
+    if (name.text.trim().isEmpty || name.text.trim().runes.length > 100) {
+      return fail(name, '餐桌名称需要 1～100 个字符');
+    }
+    go(Stage.create);
+  }
+
+  Future<void> chooseZone() async {
+    zones.initializeTimeZones();
+    final all = tz.timeZoneDatabase.locations.keys.toList()..sort();
+    var search = '';
+    final selection = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (_, update) {
+          final items = all
+              .where((item) => item.toLowerCase().contains(search))
+              .toList();
+          return SheetFrame(
+            header: const SheetTitle('家庭时区'),
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  decoration: const InputDecoration(
+                    hintText: '搜索时区，如 Shanghai',
+                  ),
+                  onChanged: (v) =>
+                      update(() => search = v.trim().toLowerCase()),
+                ),
+                Flexible(
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: items.length,
+                    itemBuilder: (_, i) => ListTile(
+                      title: Text(items[i]),
+                      selected: zone.text == items[i],
+                      onTap: () => Navigator.pop(ctx, items[i]),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    if (mounted && selection != null) setState(() => zone.text = selection);
+  }
+
+  void validate() {
+    if (busy) return;
+    if (stage == Stage.reset) {
+      if (resetToken(link.text, origin!) == null) {
+        return fail(link, '请使用当前服务器发出的完整重置链接');
+      }
+    } else if (username.text.trim().isEmpty ||
+        username.text.trim().runes.length > 40) {
+      return fail(username, '用户名需要 1～40 个字符');
+    }
+    if (password.text.isEmpty) return fail(password, '请输入密码');
+    if (stage != Stage.login) {
+      if (password.text.runes.length < 12 || password.text.runes.length > 128) {
+        return fail(password, '密码需要 12～128 个字符');
+      }
+      if (confirm.text != password.text) return fail(confirm, '两次输入的密码不一致');
+    }
+    if (stage == Stage.reset) {
+      consume();
+    } else {
+      submit();
     }
   }
 
@@ -284,15 +490,14 @@ class _AccountPageState extends ConsumerState<AccountPage> {
       data: {'token': token, 'new_password': password.text},
     );
     await clear();
-    if (mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('密码已重置，请重新登录')));
-    }
+    if (mounted) setState(() => loginNotice = '密码已重置，请重新登录');
   });
 
   Future<void> settings([
     ReadingOptions? display,
     ValueChanged<ReadingOptions>? change,
+    int draftCount = 0,
+    VoidCallback? reviewDraft,
   ]) async {
     final current = generation;
     final active = session!;
@@ -300,6 +505,22 @@ class _AccountPageState extends ConsumerState<AccountPage> {
       context,
       MaterialPageRoute(
         builder: (_) => SettingsPage(
+          familyOnly:
+              display == null &&
+              active.features.contains('wishes') &&
+              active.admin,
+          draftCount: draftCount,
+          reviewDraft: reviewDraft,
+          passwordFinished: (success) async {
+            if (!mounted || generation != current) return;
+            final login = session!.profile['member']['username'] as String?;
+            await clear();
+            if (!mounted || stage != Stage.login) return;
+            setState(() {
+              username.text = login ?? '';
+              loginNotice = success ? '密码已修改，请使用新密码重新登录' : '登录已失效，请重新登录并核对修改结果';
+            });
+          },
           display: display,
           onDisplayChanged: change,
           api: api,
@@ -311,6 +532,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
             if (mounted && generation == current && session != null) {
               setState(() {
                 session = s;
+                api.storeProfile(s).catchError((Object _) {});
                 issued = null;
               });
             }
@@ -330,213 +552,306 @@ class _AccountPageState extends ConsumerState<AccountPage> {
     await clear();
   });
 
-  Widget field(String label, TextEditingController c, {bool secret = false}) =>
-      Padding(
-        padding: const EdgeInsets.only(top: 16),
-        child: TextField(
-          controller: c,
-          obscureText: secret,
-          enableSuggestions: false,
-          autocorrect: false,
-          decoration: InputDecoration(
-            labelText: label,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-          ),
-        ),
-      );
-
-  Widget primary(String text, VoidCallback action) => Padding(
-    padding: const EdgeInsets.only(top: 20),
-    child: FilledButton(
-      onPressed: busy ? null : action,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Text(text, style: const TextStyle(fontSize: 17)),
-      ),
-    ),
+  Widget field(
+    String label,
+    TextEditingController c,
+    String icon,
+    IconData fallback, {
+    bool secret = false,
+    bool paste = false,
+    bool last = false,
+    List<String>? fills,
+  }) => EntryField(
+    label,
+    c,
+    PenIcon(icon, fallback, size: 21),
+    key: ObjectKey(c),
+    secret: secret,
+    paste: paste,
+    submit: last ? validate : null,
+    fills: fills,
+    error: invalid == c ? error : null,
+    changed: (value) {
+      if (c == link) {
+        final url = sharedLink(value);
+        if (url != null && url != value) link.text = url;
+      }
+      if (invalid == null ||
+          invalid == c ||
+          invalid == confirm && c == password) {
+        setState(() {
+          error = null;
+          invalid = null;
+        });
+      }
+    },
   );
-
-  @override
-  Widget build(BuildContext context) {
+  Widget entry() {
     if (stage == Stage.connect) {
       return ConnectPage(
         initialAddress: origin,
         onScan: scan,
-        onPaste: () => go(Stage.paste),
-        onConnected: (address, empty) {
+        onPaste: openInvite,
+        special: special,
+        blocked: busy,
+        onConnected: (address, empty) async {
+          if (busy) return;
+          setState(() => busy = true);
+          try {
+            final saved = await api.saved();
+            if (saved?['token'] == null) await api.remember(address);
+          } catch (_) {
+            /* A transient preference error must not prevent login. */
+          }
+          if (!mounted) return;
+          busy = false;
           origin = address;
-          go(empty ? Stage.create : Stage.login);
+          go(empty ? Stage.setup : Stage.login);
         },
       );
     }
+    final login = stage == Stage.login,
+        reset = stage == Stage.reset,
+        restorePage = stage == Stage.restore,
+        setup = stage == Stage.setup,
+        joining = stage == Stage.join;
     final title = switch (stage) {
-      Stage.restore => '恢复登录',
-      Stage.create => '创建我们的餐桌',
+      Stage.restore => busy ? '恢复登录' : '重新连接餐桌',
+      Stage.setup => '创建我们的餐桌',
+      Stage.create => '创建管理员账号',
       Stage.login => '欢迎回来',
-      Stage.paste => '使用邀请',
-      Stage.reset => '重置密码',
       Stage.join => '加入餐桌',
-      Stage.home => session!.household,
-      Stage.connect => '',
+      Stage.reset => '重置密码',
+      _ => '',
     };
+    final button = switch (stage) {
+      Stage.join => '创建账号并加入',
+      Stage.reset => '确认重置密码',
+      Stage.create => '创建餐桌',
+      _ => '登录',
+    };
+    return PopScope(
+      canPop: restorePage && !busy,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && !busy) back();
+      },
+      child: EntryFrame(
+        title,
+        [
+          if (loginNotice != null)
+            entryNote(loginNotice!, success: !loginNotice!.contains('失效')),
+          if (restorePage) ...[
+            if (!busy) ...[
+              EntryAction('重新连接', restore),
+              TextButton(
+                onPressed: () => go(Stage.connect),
+                child: const Text('切换服务器'),
+              ),
+            ] else
+              const Center(child: CircularProgressIndicator()),
+          ] else if (setup) ...[
+            const Text('第 1 步 · 设置餐桌', textAlign: TextAlign.center),
+            field('初始化码', code, 'lock', Icons.key, secret: true, paste: true),
+            const Text('由服务器部署者提供', style: TextStyle(fontSize: 13)),
+            field('餐桌名称', name, 'bowl', Icons.restaurant),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const PenIcon('clock', Icons.schedule),
+              title: const Text('家庭时区'),
+              subtitle: Text(
+                zone.text == 'Asia/Shanghai' ? '中国标准时间（UTC+8）' : zone.text,
+              ),
+              trailing: const Text('更改'),
+              onTap: chooseZone,
+            ),
+            EntryAction('下一步', next, arrow: true),
+          ] else ...[
+            if (stage == Stage.create)
+              Text('第 2 步 · ${name.text.trim()}', textAlign: TextAlign.center),
+            AbsorbPointer(
+              absorbing: busy,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (reset) ...[
+                    const Text('请向餐桌管理员索取一次性重置链接。'),
+                    const ExpansionTile(
+                      title: Text('管理员如何找回密码？'),
+                      children: [Text('请在服务器终端使用管理员密码重置工具。')],
+                    ),
+                    field(
+                      '重置链接',
+                      link,
+                      'link',
+                      Icons.link,
+                      secret: true,
+                      paste: true,
+                    ),
+                  ] else
+                    field(
+                      '用户名',
+                      username,
+                      'profile',
+                      Icons.person_outline,
+                      fills: const [AutofillHints.username],
+                    ),
+                  field(
+                    login
+                        ? '密码'
+                        : reset
+                        ? '新密码'
+                        : '设置密码',
+                    password,
+                    'lock',
+                    Icons.lock_outline,
+                    secret: true,
+                    last: login,
+                    fills: [
+                      login
+                          ? AutofillHints.password
+                          : AutofillHints.newPassword,
+                    ],
+                  ),
+                  if (!login) ...[
+                    if (invalid != password)
+                      const Text('至少 12 个字符', style: TextStyle(fontSize: 13)),
+                    field(
+                      '确认密码',
+                      confirm,
+                      'lock',
+                      Icons.lock_outline,
+                      secret: true,
+                      last: true,
+                    ),
+                  ],
+                  if (error != null && invalid == null)
+                    Semantics(
+                      liveRegion: true,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          error!,
+                          style: const TextStyle(color: rust),
+                        ),
+                      ),
+                    ),
+                  if (login)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: () {
+                          priorOrigin = origin;
+                          source = stage;
+                          go(Stage.reset);
+                        },
+                        child: const Text('忘记密码？'),
+                      ),
+                    ),
+                  EntryAction(
+                    busy ? (login ? '登录中…' : '提交中…') : button,
+                    validate,
+                    loading: busy,
+                  ),
+                  if (login)
+                    TextButton(
+                      onPressed: openInvite,
+                      child: const Text('使用邀请'),
+                    ),
+                  if (joining)
+                    TextButton(
+                      onPressed: () {
+                        knownOrigin = origin;
+                        knownName = family;
+                        go(Stage.login);
+                      },
+                      child: const Text('已有账号，去登录'),
+                    ),
+                ],
+              ),
+            ),
+          ],
+          if (restorePage && error != null) entryNote(error!),
+        ],
+        back: restorePage ? null : back,
+        full: login,
+        invitation: joining,
+        table: joining
+            ? family
+            : login && knownOrigin == origin
+            ? knownName
+            : null,
+        server: origin == null ? null : hostLabel(origin!),
+      ),
+    );
+  }
+
+  Widget primary(String text, VoidCallback action) =>
+      EntryAction(text, busy ? null : action);
+  @override
+  Widget build(BuildContext context) {
+    if (stage != Stage.home) {
+      return Theme(data: RecipeStyle.theme(appearance), child: entry());
+    }
     final panel = Scaffold(
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 28),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 410),
-              child: AbsorbPointer(
-                absorbing: busy,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Center(child: Brand(width: 145)),
-                    const SizedBox(height: 15),
-                    Text(
-                      title,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 27,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    if (origin != null && stage != Stage.paste)
-                      Text(origin!, textAlign: TextAlign.center),
-                    if (stage == Stage.restore && !busy) ...[
-                      primary('重新连接', restore),
-                      TextButton(
-                        onPressed: () => go(Stage.connect),
-                        child: const Text('切换服务器'),
-                      ),
-                    ],
-                    if (stage == Stage.paste) ...[
-                      field('邀请链接', link),
-                      primary('检查邀请', () => inspect(link.text)),
-                      TextButton(onPressed: scan, child: const Text('扫描邀请二维码')),
-                    ],
-                    if (stage == Stage.reset) ...[
-                      const Text('请向管理员索取单次重置链接。管理员请在服务器终端重置。'),
-                      field('重置链接', link, secret: true),
-                      field('新密码（至少 12 个字符）', password, secret: true),
-                      primary('确认重置密码', consume),
-                      TextButton(
-                        onPressed: () => go(Stage.login),
-                        child: const Text('返回登录'),
-                      ),
-                    ],
-                    if (stage == Stage.create) ...[
-                      field('初始化码', code, secret: true),
-                      field('餐桌名称', name),
-                      field('家庭时区', zone),
-                    ],
-                    if (stage == Stage.join)
-                      Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Text(
-                          '确认加入「$family」',
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
-                    if ([
-                      Stage.create,
-                      Stage.login,
-                      Stage.join,
-                    ].contains(stage)) ...[
-                      field('用户名', username),
-                      field(
-                        stage == Stage.login ? '密码' : '设置密码（至少 12 个字符）',
-                        password,
-                        secret: true,
-                      ),
-                      primary(
-                        stage == Stage.login
-                            ? '登录'
-                            : stage == Stage.create
-                            ? '创建餐桌'
-                            : '创建账号并加入',
-                        submit,
-                      ),
-                      if (stage == Stage.login)
-                        TextButton(
-                          onPressed: () => go(Stage.paste),
-                          child: const Text('使用邀请'),
-                        ),
-                      if (stage == Stage.login)
-                        TextButton(
-                          onPressed: () => go(Stage.reset),
-                          child: const Text('忘记密码'),
-                        ),
-                      if (stage == Stage.join)
-                        TextButton(
-                          onPressed: () => go(Stage.login),
-                          child: const Text('已有账号，去登录'),
-                        ),
-                    ],
-                    if (stage == Stage.home) ...[
-                      const SizedBox(height: 18),
-                      Text(
-                        '${session!.nickname} · ${session!.admin ? "管理员" : "家庭成员"}',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 18),
-                      ),
-                      TextButton(
-                        onPressed: settings,
-                        child: const Text('账号与设置'),
-                      ),
-                      if (session!.admin && issued == null)
-                        primary('邀请加入餐桌', issue),
-                      if (issued != null) ...[
-                        const SizedBox(height: 18),
-                        Center(
-                          child: QrImageView(
-                            data: issued!,
-                            size: 210,
-                            backgroundColor: Colors.white,
-                          ),
-                        ),
-                        Text('仅限一人使用，$expiry 前有效', textAlign: TextAlign.center),
-                        primary(
-                          '复制邀请链接',
-                          () => run(() async {
-                            await Clipboard.setData(
-                              ClipboardData(text: issued!),
-                            );
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('已复制邀请链接')),
-                              );
-                            }
-                          }),
-                        ),
-                        TextButton(
-                          onPressed: () => setState(() => issued = null),
-                          child: const Text('收起邀请'),
-                        ),
-                      ],
-                      TextButton(onPressed: logout, child: const Text('退出登录')),
-                    ] else if (stage != Stage.restore)
-                      TextButton(
-                        onPressed: () => go(Stage.connect),
-                        child: const Text('返回连接页'),
-                      ),
-                    if (busy) const LinearProgressIndicator(),
-                    if (error != null)
-                      Text(
-                        error!,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: Color(0xff9a3b27)),
-                      ),
-                  ],
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              children: [
+                const Brand(width: 120),
+                PaperTitle(session!.household),
+                const SizedBox(height: 18),
+                Text(
+                  '${session!.nickname} · ${session!.admin ? "管理员" : "家庭成员"}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 18),
                 ),
-              ),
+                if (!session!.features.contains('wishes') || session!.admin)
+                  TextButton(
+                    onPressed: settings,
+                    child: Text(
+                      session!.features.contains('wishes') ? '餐桌管理' : '账号与设置',
+                    ),
+                  ),
+                if (session!.admin && issued == null) primary('邀请加入餐桌', issue),
+                if (issued != null) ...[
+                  const SizedBox(height: 18),
+                  Center(
+                    child: QrImageView(
+                      data: issued!,
+                      size: 210,
+                      backgroundColor: Colors.white,
+                    ),
+                  ),
+                  Text('仅限一人使用，$expiry 前有效', textAlign: TextAlign.center),
+                  primary(
+                    '复制邀请链接',
+                    () => run(() async {
+                      await Clipboard.setData(ClipboardData(text: issued!));
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('已复制邀请链接')),
+                        );
+                      }
+                    }),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => issued = null),
+                    child: const Text('收起邀请'),
+                  ),
+                ],
+                if (!session!.features.contains('wishes'))
+                  TextButton(onPressed: logout, child: const Text('退出登录')),
+
+                if (busy) const LinearProgressIndicator(),
+                if (error != null) entryNote(error!),
+              ],
             ),
           ),
         ),
       ),
     );
-    if (stage != Stage.home) return panel;
     final current = generation;
     final active = session!;
     return RecipeLibrary(
@@ -546,6 +861,19 @@ class _AccountPageState extends ConsumerState<AccountPage> {
       api: api,
       account: panel,
       onProfile: settings,
+      onHousehold: (household) {
+        if (!mounted || generation != current || session == null) return;
+        final s = session!;
+        final updated = Session(s.origin, s.token, {
+          ...s.profile,
+          'household': household,
+        }, s.features);
+        setState(() {
+          session = updated;
+          issued = null;
+        });
+        api.storeProfile(updated).catchError((Object _) {});
+      },
       onExpired: () async {
         if (mounted && current == generation) await clear();
       },

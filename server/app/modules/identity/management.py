@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 
 from app.db.database import transaction
 from app.db.schema_001 import grants, household, sessions, users
+from app.db.schema_007 import presets
 
 from ..media.routes import bind_images, detach
 from .models import (
@@ -18,6 +19,7 @@ from .models import (
     Input,
     Member,
     Name,
+    Preset,
     Profile,
 )
 from .routes import check_session, issue, member, profile, valid_grant
@@ -29,6 +31,7 @@ Limit = Annotated[int, Query(ge=1, le=100)]
 
 class Personal(Input):
     rev: int = Field(gt=0)
+    avatar_preset: Preset | None = None
     nickname: Name | None = None
     avatar_id: str | None = Field(default=None, pattern=r"^[1-9][0-9]{0,17}$")
 
@@ -74,6 +77,7 @@ class PublicMember(BaseModel):
     id: str
     nickname: str
     avatar_id: str | None
+    avatar_preset: Preset | None = None
 
 
 class Directory(BaseModel):
@@ -117,6 +121,18 @@ def update_me(request: Request, data: Personal) -> Profile:
     with transaction(request.app.state.engine, write=True) as db:
         user, _, proof = check_session(request, db)
         fields = changes(data, user)
+        if (
+            "avatar_preset" in fields
+            or fields.get("avatar_id")
+            or ("avatar_id" in fields and user.avatar_id)
+        ):
+            preset = fields.pop("avatar_preset", None)
+            if preset and fields.get("avatar_id"):
+                raise Problem(422, "validation_failed", "头像只能选择一种来源")
+            db.execute(presets.delete().where(presets.c.user_id == user.id))
+            if preset:
+                db.execute(presets.insert().values(user_id=user.id, preset=preset))
+            fields.setdefault("avatar_id", None)
         if fields.get("avatar_id"):
             avatar = int(fields["avatar_id"])
             bind_images(
@@ -258,7 +274,8 @@ def directory(
         start = 0 if cursor is None else marker(cursor, "members")[0]
         c = users.c
         rows = db.execute(
-            select(c.id, c.nickname, c.avatar_id)
+            select(c.id, c.nickname, c.avatar_id, presets.c.preset)
+            .outerjoin(presets, presets.c.user_id == c.id)
             .where(c.id > start)
             .order_by(c.id)
             .limit(limit + 1)
@@ -268,6 +285,7 @@ def directory(
                 PublicMember(
                     id=str(r.id),
                     nickname=r.nickname,
+                    avatar_preset=r.preset,
                     avatar_id=str(r.avatar_id) if r.avatar_id else None,
                 )
                 for r in rows[:limit]

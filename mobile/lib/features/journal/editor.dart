@@ -3,6 +3,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../account/account_api.dart';
 import '../meals/meals.dart';
+import '../meals/meal_fields.dart';
+import '../../design/dish_picture.dart';
+import '../../design/recipe_style.dart';
 import '../meals/photos.dart';
 import '../recipes/recipes.dart';
 import 'records.dart';
@@ -108,15 +111,13 @@ class _EditorState extends State<_Editor> {
     action();
   });
   Future<void> add() async {
-    final d = await chooseDish(
-      context,
-      api,
-      exclude: {
-        for (final e in [...actual, ...removed]) e.id,
-      },
-    );
-    if (mounted && d != null) {
-      change(() => actual.add(_Entry(d.id, d.name, null)));
+    final chosen = await chooseDishes(context, api, {
+      for (final e in [...actual, ...removed]) e.id,
+    });
+    if (mounted && chosen != null) {
+      change(
+        () => actual.addAll(chosen.map((d) => _Entry(d.id, d.name, null))),
+      );
     }
   }
 
@@ -125,11 +126,10 @@ class _EditorState extends State<_Editor> {
       api.table.today ?? DateTime.now().toIso8601String().substring(0, 10),
     );
     final current = DateTime.parse(date);
-    final result = await showDatePicker(
-      context: context,
-      initialDate: current,
-      firstDate: DateTime(1),
-      lastDate: last.isBefore(current) ? current : last,
+    final result = await pickMealDate(
+      context,
+      last.isBefore(current) ? current : last,
+      current,
     );
     if (mounted && result != null) {
       change(() => date = result.toIso8601String().substring(0, 10));
@@ -167,7 +167,15 @@ class _EditorState extends State<_Editor> {
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('$date · ${clean(name.text) ?? mealKinds[kind]}'),
+          Text('原来 · ${base.label}'),
+          Text(base.items.map((i) => i.name).join('、')),
+          const Divider(),
+          Text('更正后 · $date · ${clean(name.text) ?? mealKinds[kind]}'),
+          if (clean(note.text) != base.note)
+            Text('整餐备注 · ${clean(note.text) ?? "已清空"}'),
+          for (final e in actual)
+            if (e.note != base.byDish(e.id)?.note)
+              Text('${e.name} · ${e.note ?? "已清空备注"}'),
           Text('实做 · ${actual.map((e) => e.name).join("、")}'),
           if (added.isNotEmpty) Text('增加 · ${added.join("、")}'),
           for (final a in affected) ...[
@@ -327,29 +335,27 @@ class _EditorState extends State<_Editor> {
       icon: const Icon(Icons.calendar_today),
       label: Text(date),
     ),
-    Wrap(
-      spacing: 6,
+    KindPicker(kind, (v) => change(() => kind = v)),
+    ExpansionTile(
+      title: const Text('餐次名称与整餐备注'),
+      tilePadding: EdgeInsets.zero,
+      maintainState: true,
+      initiallyExpanded: base.custom != null || base.note != null,
       children: [
-        for (final pair in mealKinds.entries)
-          ChoiceChip(
-            label: Text(pair.value),
-            selected: kind == pair.key,
-            onSelected: (_) => change(() => kind = pair.key),
-          ),
+        TextField(
+          controller: name,
+          maxLength: 100,
+          onChanged: (_) => edited(),
+          decoration: const InputDecoration(labelText: '餐次名称（可选）'),
+        ),
+        TextField(
+          controller: note,
+          maxLength: 2000,
+          maxLines: null,
+          onChanged: (_) => edited(),
+          decoration: const InputDecoration(labelText: '整餐备注'),
+        ),
       ],
-    ),
-    TextField(
-      controller: name,
-      maxLength: 100,
-      onChanged: (_) => edited(),
-      decoration: const InputDecoration(labelText: '餐次名称（可选）'),
-    ),
-    TextField(
-      controller: note,
-      maxLength: 2000,
-      maxLines: null,
-      onChanged: (_) => edited(),
-      decoration: const InputDecoration(labelText: '整餐备注'),
     ),
     Text(
       '实做菜品 · ${actual.length} 道',
@@ -362,6 +368,11 @@ class _EditorState extends State<_Editor> {
         children: [
           Row(
             children: [
+              DishPicture(
+                name: e.name,
+                width: 42,
+                fetch: api.recipes.thumbnail,
+              ),
               Expanded(child: Text(e.name)),
               if (index > 0)
                 IconButton(
@@ -430,7 +441,7 @@ class _EditorState extends State<_Editor> {
       }
     },
     child: Scaffold(
-      appBar: AppBar(title: Text(managing ? '管理合照' : '更正这顿饭')),
+      appBar: AppBar(title: PaperTitle(managing ? '管理合照' : '更正这顿饭')),
       body: SafeArea(
         child: Column(
           children: [

@@ -25,7 +25,9 @@ void main() {
       ),
     );
     expect(find.text('洋葱炒鸡蛋'), findsOneWidget);
-    expect(find.text('生抽 15ml'), findsNWidgets(2));
+    expect(find.text('生抽'), findsOneWidget);
+    expect(find.text('15ml'), findsWidgets);
+    expect(find.textContaining('生抽 15ml'), findsOneWidget);
     await tester.tap(find.text('食材清单'));
     await tester.pumpAndSettle();
     expect(find.text('调料'), findsNothing);
@@ -34,7 +36,9 @@ void main() {
       150,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('生抽 15ml', findRichText: true), findsOneWidget);
+    expect(find.text('生抽'), findsNothing);
+    expect(find.text('生抽 15ml', findRichText: true), findsNothing);
+    expect(find.textContaining('生抽 15ml'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
   testWidgets('lookup and jump to bookmarked step', (t) async {
@@ -61,6 +65,17 @@ void main() {
     await t.tap(find.byTooltip('标记第4步'));
     await t.pumpAndSettle();
     expect(find.text('第4步'), findsOneWidget);
+  });
+  test('keep missing portions and distinguish similar amounts', () {
+    final extra = supplementalAmounts({
+      'text': '加入盐 10g、糖3g。',
+      'amounts': [
+        {'name': '盐', 'amount': '1g'},
+        {'name': '糖', 'amount': '3 g'},
+        {'name': '葱', 'amount': '2根'},
+      ],
+    });
+    expect(extra.map((a) => a['name']), ['盐', '葱']);
   });
   testWidgets('title only', (tester) async {
     await tester.pumpWidget(

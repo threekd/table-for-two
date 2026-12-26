@@ -112,6 +112,20 @@ class PickButton extends StatelessWidget {
   );
 }
 
+void showPicks(
+  BuildContext context,
+  MenuDraft draft,
+  ImageLoader fetch,
+  VoidCallback submit,
+) {
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) => _Picks(draft, fetch, submit),
+  );
+}
+
 class DraftBar extends StatelessWidget {
   const DraftBar(this.draft, {super.key, this.submit, this.fetch});
   final VoidCallback? submit;

@@ -25,6 +25,7 @@ class Records extends Plans {
   int previews = 0, commits = 0, puts = 0;
   bool conflict = false;
   String? filter;
+  Uri? historyRequest;
   Json get record => plans['1']!;
   @override
   Future<Json> call(
@@ -36,11 +37,20 @@ class Records extends Plans {
   }) async {
     final uri = Uri.parse(path);
     if (uri.path == 'journal') {
+      historyRequest = uri;
       filter = uri.queryParameters['dish_id'];
       return {
         'items': [
           {...record, 'meal_id': '1', 'dishes': record['items']},
         ],
+      };
+    }
+    if (path.startsWith('journal/stats')) {
+      return {
+        'ranking': [
+          {'id': '1', 'name': '炒蛋'},
+        ],
+        'days': {},
       };
     }
     if (path == 'journal/1') return {'meal': record};
@@ -172,6 +182,84 @@ class ExtendedRecords extends Records {
 }
 
 void main() {
+  testWidgets('keyword, range, clear and cancel keep previous state', (
+    t,
+  ) async {
+    final api = ExtendedRecords();
+    await start(t, api);
+    await tap(t, find.text('餐桌'));
+    await tap(t, find.text('食记'));
+    await tap(t, find.byTooltip('筛选食记'));
+    await t.enterText(find.byType(TextField).first, ' 辣椒 ');
+    await t.pumpAndSettle();
+    await tap(t, find.textContaining('自定义日期范围'));
+    await tap(t, find.text('1').last);
+    await tap(t, find.text('确定'));
+    await tap(t, find.text('晚餐').last);
+    await tap(t, find.text('有照片').last);
+    await tap(t, find.text('查看食记').last);
+    expect(api.historyRequest!.queryParameters, containsPair('q', '辣椒'));
+    expect(
+      api.historyRequest!.queryParameters,
+      containsPair('content', 'photos'),
+    );
+    expect(
+      api.historyRequest!.queryParameters,
+      containsPair('kinds', 'dinner'),
+    );
+    expect(
+      api.historyRequest!.queryParameters,
+      containsPair('from', '2026-01-01'),
+    );
+    await tap(t, find.byTooltip('筛选食记'));
+    await tap(t, find.text('重置'));
+    await back(t);
+    expect(find.text('辣椒'), findsOneWidget);
+    await tap(t, find.text('清空筛选'));
+    expect(api.historyRequest!.queryParameters.containsKey('q'), isFalse);
+    expect(find.text('食记日历'), findsOneWidget);
+  });
+  testWidgets('compact journal, calendar month jump and prefilled backfill', (
+    t,
+  ) async {
+    final api = ExtendedRecords();
+    await start(t, api);
+    await tap(t,find.text('餐桌'));
+    t.view.physicalSize = const Size(320, 610);
+    t.platformDispatcher.textScaleFactorTestValue = 1.45;
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    await tap(t, find.text('食记'));
+    await tap(t, find.text('食记日历'));
+    await tap(t, find.textContaining('2026年1月').last);
+    await tap(t, find.byIcon(Icons.chevron_left).last);
+    await tap(t, find.text('12月'));
+    await tap(t, find.text('18'));
+    await tap(t, find.textContaining('补记这一天'));
+    expect(find.text('2025-12-18'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('menu opens dish history and returns to the same selection', (
+    t,
+  ) async {
+    final api = Records();
+    await start(t, api);
+    await tap(t, find.byTooltip('选择洋葱炒鸡蛋'));
+    await tap(t, find.text('洋葱炒鸡蛋'));
+    expect(find.text('查看菜谱'), findsNothing);
+    await tap(t, find.text('查看本菜食记'));
+    expect(api.filter, '1');
+    expect(find.text('历次制作记录'), findsOneWidget);
+    expect(find.textContaining('一起吃过 1 次'), findsOneWidget);
+    await tap(t, find.textContaining('2026-01-01 · 晚餐'));
+    expect(find.text('食记详情'), findsOneWidget);
+    await back(t);
+    await back(t);
+    expect(find.text('查看本菜食记'), findsOneWidget);
+    await back(t);
+    expect(find.text('已选 1 道菜'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
   testWidgets('daily diary, dish review, lesson and history', (t) async {
     final api = ExtendedRecords();
     await start(t, api);
@@ -203,6 +291,7 @@ void main() {
     await tap(t, find.text('食记'));
     await tap(t, find.text('食记日历'));
     await tap(t, find.text('回到今天'));
+    await back(t);
     await tap(t, find.textContaining('我们一起吃过'));
     await tap(t, find.text('本月'));
     await tap(t, find.text('1. 炒蛋'));
@@ -241,6 +330,7 @@ void main() {
       await tap(t, find.text('餐桌'));
       await tap(t, find.text('查看食记'));
       await tap(t, find.text('更正这顿饭'));
+      await tap(t, find.text('餐次名称与整餐备注'));
       await t.enterText(find.byType(TextField).first, '新的餐名');
       await t.pumpAndSettle();
       await back(t);
@@ -274,11 +364,13 @@ void main() {
       await start(t, api);
       await tap(t, find.text('食记'));
       await tap(t, find.byTooltip('筛选食记'));
-      await tap(t, find.text('按菜品筛选'));
-      await tap(t, find.text('洋葱炒鸡蛋'));
+      await tap(t, find.text('选择菜品'));
+      await tap(t, find.text('炒蛋').last);
+      await tap(t, find.text('确定（1）'));
+      await tap(t, find.text('查看食记'));
       expect(api.filter, '1');
       expect(find.text('汤'), findsOneWidget);
-      await tap(t, find.text('炒蛋'));
+      await tap(t, find.text('汤'));
       await tap(t, find.text('更正这顿饭'));
       await tap(t, find.byTooltip('移出汤'));
       await tap(t, find.text('预览更正'));
@@ -288,7 +380,7 @@ void main() {
       expect(api.commits, 1);
       expect(find.text('实做 · 1 道'), findsOneWidget);
       await back(t);
-      expect(find.text('炒蛋'), findsOneWidget);
+      expect(find.text('炒蛋'), findsWidgets);
       await t.pumpWidget(const SizedBox());
     },
   );

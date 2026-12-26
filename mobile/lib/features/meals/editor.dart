@@ -1,3 +1,8 @@
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+
+import 'meal_fields.dart';
+import 'table_controls.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../design/feedback.dart';
@@ -17,15 +22,26 @@ Future<Meal?> editPlan(
   ActionType action, {
   Meal? meal,
   MealItem? item,
-}) => showModalBottomSheet<Meal>(
-  context: context,
-  isScrollControlled: true,
-  enableDrag: false,
-  showDragHandle: false,
-  useSafeArea: true,
-  builder: (_) =>
-      PlanEditor(table: table, action: action, meal: meal, item: item),
-);
+  bool focusNote = false,
+}) => action == ActionType.abandon
+    ? showDialog<Meal>(
+        context: context,
+        builder: (_) => PlanEditor(table: table, action: action, meal: meal),
+      )
+    : showModalBottomSheet<Meal>(
+        context: context,
+        isScrollControlled: true,
+        enableDrag: false,
+        showDragHandle: false,
+        useSafeArea: true,
+        builder: (_) => PlanEditor(
+          table: table,
+          action: action,
+          meal: meal,
+          item: item,
+          focusNote: focusNote,
+        ),
+      );
 
 String? _text(String s) => s.trim().isEmpty ? null : s.trim();
 
@@ -36,8 +52,10 @@ class PlanEditor extends StatefulWidget {
     required this.action,
     this.meal,
     this.item,
+    this.focusNote = false,
   });
   final MealTable table;
+  final bool focusNote;
   final ActionType action;
   final Meal? meal;
   final MealItem? item;
@@ -52,7 +70,10 @@ class _PlanEditorState extends State<PlanEditor> {
   bool get submitting => action == ActionType.submit;
   bool get creating => action == ActionType.create || submitting;
   late Meal? base = widget.meal;
-  late String kind = base?.kind ?? 'dinner';
+  late final initialKind =
+      widget.meal?.kind ??
+      suggestedKind(table.api.session.profile['household']?['timezone']);
+  late String kind = initialKind;
   late String? day = base?.date;
   bool skipped = false;
   late final name = TextEditingController(text: widget.meal?.custom);
@@ -79,6 +100,10 @@ class _PlanEditorState extends State<PlanEditor> {
   bool get dirty =>
       pending == null &&
       (comparing ||
+          ((widget.action == ActionType.meal || creating && base == null) &&
+              (kind != initialKind ||
+                  (day != null &&
+                      day != (widget.meal?.date ?? table.today)))) ||
           restore.isNotEmpty ||
           replace.isNotEmpty ||
           _text(note.text) !=
@@ -104,6 +129,7 @@ class _PlanEditorState extends State<PlanEditor> {
   @override
   void initState() {
     super.initState();
+    expandedName = widget.meal?.custom != null;
     if (creating && pending == null) load();
   }
 
@@ -134,11 +160,25 @@ class _PlanEditorState extends State<PlanEditor> {
         );
 
         final target = table.target ?? table.current;
+        final today = todayChoices;
         final candidate =
-            choices.where((m) => m.id == target?.id).firstOrNull ??
-            (choices.length == 1 ? choices.first : null);
-        choose = candidate == null && choices.isNotEmpty;
-        if (candidate != null) await select(candidate);
+            choices
+                .where(
+                  (m) =>
+                      m.id == target?.id &&
+                      (m.date == page.today || table.target != null),
+                )
+                .firstOrNull ??
+            (today.length == 1 ? today.first : null);
+        choose = candidate == null && today.isNotEmpty;
+        if (candidate != null) {
+          await select(candidate);
+          if (today.length == 1 &&
+              candidate.date == page.today &&
+              base?.id == candidate.id) {
+            preview = candidate.id;
+          }
+        }
       }
     } catch (e) {
       if (!mounted) return;
@@ -175,6 +215,8 @@ class _PlanEditorState extends State<PlanEditor> {
         throw const AccountError('这顿饭已经开饭', 409);
       }
       if (submitting && result != null) note.clear();
+      preview = null;
+      previews.clear();
       base = result;
       restore.clear();
       replace.clear();
@@ -259,6 +301,7 @@ class _PlanEditorState extends State<PlanEditor> {
     try {
       final fresh = await table.api.get(original.id);
       if (!mounted) return;
+      previews.clear();
       base = fresh;
       recheck = false;
       if (uncertain && matches(fresh)) {
@@ -289,7 +332,22 @@ class _PlanEditorState extends State<PlanEditor> {
         final latest = i == null
             ? '${fresh.label} · ${mealKinds[fresh.kind]} · ${fresh.note ?? "无整餐备注"}\n${fresh.items.map((i) => i.name + (i.skipped ? "（不做）" : "")).join("、")}'
             : '${i.name} · ${i.note ?? "无备注"} · ${i.skipped ? "本次不做" : "计划制作"}';
-        error = '餐次已更新，请核对后再确认。\n当前内容　$latest';
+        error = action == ActionType.item
+            ? '餐次已更新，请核对后再确认。'
+            : '餐次已更新，请核对后再确认。\n当前内容　$latest';
+        if (action == ActionType.abandon) {
+          reviewRemoval = true;
+          final added = fresh.items
+              .where((i) => original.byDish(i.dishId) == null)
+              .map((i) => i.name);
+          removalDelta =
+              '计划 ${original.count} 道 → ${fresh.count} 道\n${added.isEmpty ? "请重新核对最新菜品及备注" : "新增了${added.join("、")}"}';
+          error = null;
+        }
+        if (action == ActionType.item && i == null) {
+          blocked = true;
+          error = '该菜已移除，请保留备注后返回餐桌';
+        }
       }
       await table.refresh();
     } on AccountError catch (e) {
@@ -303,7 +361,7 @@ class _PlanEditorState extends State<PlanEditor> {
         if (action == ActionType.abandon) {
           Navigator.pop(context, original);
         } else {
-          error = '该餐次已放弃，已保留未提交的菜';
+          error = submitting ? '该餐次已放弃，已保留未提交的菜' : '这顿饭已放弃，可复制备注后返回';
           blocked = true;
         }
         await table.refresh();
@@ -395,47 +453,250 @@ class _PlanEditorState extends State<PlanEditor> {
 
   Future<void> datePicker() async {
     final last = DateTime.parse(table.today!);
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: day == null ? last : DateTime.parse(day!),
-      firstDate: DateTime(1),
-      lastDate: last,
+    final picked = await pickMealDate(
+      context,
+      last,
+      day == null ? last : DateTime.parse(day!),
     );
     if (picked != null && mounted) {
       setState(() => day = picked.toIso8601String().substring(0, 10));
     }
   }
 
-  Widget destination(Meal m) {
-    final selected = !choose && m.id == base?.id;
-    final same =
-        choices
-            .where((other) => other.date == m.date && other.name == m.name)
-            .length >
-        1;
-    final time = TimeOfDay.fromDateTime(m.created).format(context);
+  String? preview;
+  final previews = <String, Future<Meal>>{};
+  bool expandedName = false;
+  bool reviewRemoval = false;
+  String? removalDelta;
+  void redraw() => setState(() {});
+  List<Meal> get todayChoices =>
+      inMealOrder(choices.where((m) => m.date == table.today));
+  List<Meal> get duplicates => choices
+      .where((m) => m.date == (day ?? table.today) && m.kind == kind)
+      .toList();
+
+  Widget details(Meal m) {
+    final saved = table.cachedDetail(m);
+    final full = base?.id == m.id ? base : saved;
+    if (full != null && full.rev == m.rev) return previewRows(full);
+    return FutureBuilder<Meal>(
+      key: ValueKey(m.id),
+      future: previews.putIfAbsent(m.id, () => table.api.get(m.id)),
+      builder: (ctx, snap) {
+        if (snap.hasError) {
+          return TextButton(
+            onPressed: () => setState(() => previews.remove(m.id)),
+            child: const Text('重新查看'),
+          );
+        }
+        if (!snap.hasData) return const DelayedBar();
+        return previewRows(snap.data!);
+      },
+    );
+  }
+
+  Widget previewRows(Meal m) {
+    final hidden = m.items.where((i) => i.skipped).map((i) => i.name);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Material(
-        color: selected ? RecipeStyle.of(context).accent : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
-        child: ListTile(
-          selected: selected,
-          dense: true,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-          horizontalTitleGap: 8,
-          minLeadingWidth: 20,
-          leading: Icon(
-            selected ? Icons.radio_button_checked : Icons.radio_button_off,
-            size: 20,
-          ),
-          title: Text('${m.date == table.today ? "今天" : m.date} · ${m.name}'),
-          subtitle: same ? Text('$time　${m.names.join("、")}') : null,
-          trailing: Text('已有 ${m.count} 道'),
-          onTap: selected ? null : () => select(m),
-        ),
+      padding: const EdgeInsets.only(left: 24, bottom: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (m.items.isEmpty) const Text('还没有菜'),
+          for (final i in m.items.where((i) => !i.skipped))
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  DishPicture(
+                    name: i.name,
+                    width: 37,
+                    cover: i.cover,
+                    cutout: i.cutout,
+                    fetch: photos.thumbnail,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      i.name,
+                      style: RecipeStyle.of(context).heading(16),
+                    ),
+                  ),
+                  if (i.note != null)
+                    Flexible(
+                      child: Text(
+                        i.note!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: RecipeStyle.of(context).muted,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          if (hidden.isNotEmpty)
+            Text(
+              '本次不做（${hidden.length}） · ${hidden.join("、")}',
+              style: TextStyle(
+                color: RecipeStyle.of(context).muted,
+                fontSize: 13,
+              ),
+            ),
+        ],
       ),
     );
+  }
+
+  Widget destination(Meal m) {
+    final selected = !choose && m.id == base?.id;
+    final opened = preview == m.id;
+    final same =
+        choices
+            .where((other) => other.name == m.name && other.date == m.date)
+            .length >
+        1;
+    void toggle() => setState(() => preview = opened ? null : m.id);
+    return Column(
+      children: [
+        Row(
+          children: [
+            if (choices.length > 1 || !selected)
+              IconButton(
+                tooltip: '选中${m.name}',
+                onPressed: selected ? null : () => select(m),
+                icon: Icon(
+                  selected
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_off,
+                  color: selected ? const Color(0xffba4730) : null,
+                  size: 20,
+                ),
+              ),
+            Expanded(
+              child: InkWell(
+                onTap: selected
+                    ? toggle
+                    : () async {
+                        await select(m);
+                        if (mounted && base?.id == m.id) {
+                          setState(() => preview = m.id);
+                        }
+                      },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${m.date == table.today ? "今天" : m.date} · ${m.name}',
+                        style: RecipeStyle.of(context).heading(17),
+                      ),
+                      if (same)
+                        Text(
+                          '${TimeOfDay.fromDateTime(m.created).format(context)} · ${m.names.join("、")}',
+                          style: const TextStyle(fontSize: 12),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: toggle,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('已有 ${m.count} 道'),
+                  Icon(opened ? Icons.expand_less : Icons.expand_more),
+                ],
+              ),
+            ),
+          ],
+        ),
+        if (opened) details(m),
+      ],
+    );
+  }
+
+  List<Widget> fields({bool editing = false}) {
+    final duplicate = !editing && duplicates.isNotEmpty;
+    return [
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const PenIcon('calendar', Icons.calendar_month_outlined),
+        title: Text(mealDay(day ?? table.today!, table.today)),
+        trailing: const Icon(Icons.expand_more),
+        onTap: datePicker,
+      ),
+      const PaperRule(),
+      KindPicker(
+        kind,
+        (k) => setState(() {
+          kind = k;
+          preview = null;
+        }),
+      ),
+      if (duplicate) ...[
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '${(day ?? table.today) == table.today ? "今天" : "当天"}已有${duplicates.length == 1 ? "一" : duplicates.length}顿${mealKinds[kind]}',
+                style: TextStyle(color: RecipeStyle.of(context).muted),
+              ),
+            ),
+            TextButton(
+              onPressed: () => setState(
+                () => preview = preview == duplicates.first.id
+                    ? null
+                    : duplicates.first.id,
+              ),
+              child: Text(preview == duplicates.first.id ? '收起' : '查看'),
+            ),
+          ],
+        ),
+        if (preview == duplicates.first.id && !submitting)
+          details(duplicates.first),
+      ],
+      const PaperRule(),
+      if (!showMealNote && !editing)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => setState(() => showMealNote = true),
+            icon: const PenIcon('edit', Icons.edit_outlined, size: 17),
+            label: const Text('添加整餐备注'),
+          ),
+        )
+      else ...[
+        const Padding(
+          padding: EdgeInsets.only(top: 9),
+          child: Row(
+            children: [
+              PenIcon('edit', Icons.edit_outlined, size: 18),
+              SizedBox(width: 8),
+              Text('整餐备注'),
+            ],
+          ),
+        ),
+        MealInput(note, redraw, focus: widget.focusNote),
+      ],
+      if (editing) ...[
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('自定义餐次名称'),
+          trailing: Icon(expandedName ? Icons.expand_less : Icons.expand_more),
+          onTap: () => setState(() => expandedName = !expandedName),
+        ),
+        if (expandedName)
+          MealInput(name, redraw, short: true, hint: mealKinds[kind]),
+      ],
+    ];
   }
 
   Widget draftRow(Pick pick) {
@@ -546,7 +807,7 @@ class _PlanEditorState extends State<PlanEditor> {
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               if (locked)
-                const LinearProgressIndicator()
+                const DelayedBar()
               else if (blocked)
                 TextButton(
                   onPressed: () {
@@ -558,9 +819,7 @@ class _PlanEditorState extends State<PlanEditor> {
                 )
               else if (!recheck) ...[
                 if (choices.isNotEmpty) ...[
-                  Text('选择餐次', style: RecipeStyle.of(context).heading(19)),
-                  for (final m in choices.where((m) => m.date == table.today))
-                    destination(m),
+                  for (final m in todayChoices) destination(m),
                   if (prior.isNotEmpty)
                     ExpansionTile(
                       tilePadding: EdgeInsets.zero,
@@ -577,44 +836,15 @@ class _PlanEditorState extends State<PlanEditor> {
                         : Icons.add_circle_outline,
                   ),
                   title: const Text('新建餐次'),
-                  onTap: () => select(null),
+                  onTap: selected == null && !choose
+                      ? null
+                      : () => select(null),
                 ),
-                if (selected == null && !choose) ...[
-                  Wrap(
-                    spacing: 6,
-                    children: [
-                      for (final k in mealKinds.entries)
-                        ChoiceChip(
-                          label: Text(k.value),
-                          selected: kind == k.key,
-                          onSelected: (_) => setState(() => kind = k.key),
-                        ),
-                    ],
-                  ),
-                  TextButton.icon(
-                    onPressed: datePicker,
-                    icon: const PenIcon('calendar', Icons.calendar_month),
-                    label: Text(day ?? '今天 · ${table.today}'),
-                  ),
-                  if (!showMealNote)
-                    TextButton(
-                      onPressed: () => setState(() => showMealNote = true),
-                      child: const Text('＋ 添加整餐备注'),
-                    )
-                  else
-                    TextField(
-                      controller: note,
-                      maxLength: 2000,
-                      maxLines: 3,
-                      minLines: 1,
-                      onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(labelText: '整餐备注'),
-                    ),
-                ],
+                if (selected == null && !choose) ...fields(),
                 const PaperRule(),
                 const SizedBox(height: 10),
                 Text(
-                  '本次选择 ${picks.length} 道菜',
+                  '本次已选 ${picks.length} 道菜',
                   style: RecipeStyle.of(context).heading(19),
                 ),
                 for (final p in picks) draftRow(p),
@@ -661,168 +891,219 @@ class _PlanEditorState extends State<PlanEditor> {
     if (submitting && pending == null) return submission(context);
 
     final unresolved = pending;
-    final label = switch (action) {
-      ActionType.create => '新建餐次',
-      ActionType.submit => '加入餐桌',
-      ActionType.meal => '保存餐次',
-      ActionType.item => '保存这道菜',
-      ActionType.abandon => '确认放弃',
-    };
+    final item = widget.item;
+    final style = RecipeStyle.of(context);
+    final editing = action == ActionType.meal;
+    final busy = saving || loading;
+    if (action == ActionType.abandon) {
+      final m = meal!;
+      return PopScope(
+        canPop: !saving,
+        child: Dialog(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          child: SingleChildScrollView(
+            child: NotePaper(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    reviewRemoval ? '餐桌刚刚有更新' : '放弃这顿饭？',
+                    style: style.heading(23),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    '${m.date == table.today ? "今天" : m.date} · ${m.name}',
+                    style: style.heading(18),
+                  ),
+                  if (reviewRemoval)
+                    Text(removalDelta!, textAlign: TextAlign.center)
+                  else ...[
+                    if (m.items.isNotEmpty)
+                      Text(
+                        '计划 ${m.count} 道 · 本次不做 ${m.items.length - m.count} 道',
+                      ),
+                    Text(
+                      m.items.isEmpty
+                          ? '这顿饭还没有选菜，放弃后将从双方餐桌中移除。'
+                          : '双方餐桌都会移除这顿饭，不会生成食记。',
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                  if (error != null) Text(error!),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 8,
+                    children: [
+                      OutlinedButton(
+                        autofocus: true,
+                        onPressed: busy ? null : leave,
+                        child: Text(reviewRemoval ? '返回餐桌' : '保留餐次'),
+                      ),
+                      if (!blocked)
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: reviewRemoval || recheck
+                                ? style.ink
+                                : const Color(0xffae3e2c),
+                          ),
+                          onPressed: busy
+                              ? null
+                              : reviewRemoval
+                              ? () => setState(() => reviewRemoval = false)
+                              : save,
+                          child: Text(
+                            reviewRemoval || recheck ? '重新核对' : '确认放弃',
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    final title = item != null
+        ? (comparing ? '口味备注有更新' : '口味备注')
+        : editing
+        ? '编辑餐次'
+        : '新建餐次';
+    final label = recheck
+        ? '核对原餐次'
+        : item != null
+        ? (comparing
+              ? '使用我的备注'
+              : item.skipped
+              ? '恢复这道菜'
+              : '保存备注')
+        : editing
+        ? '保存修改'
+        : '${duplicates.isEmpty ? "新建" : "再建一顿"}${mealKinds[kind]}';
     return PopScope(
       canPop: !saving && !dirty,
       onPopInvokedWithResult: (popped, _) {
         if (!popped) leave();
       },
-      child: SafeArea(
-        child: Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(context).bottom,
-          ),
-          child: ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
-            children: [
-              PaperTitle(switch (action) {
-                ActionType.submit => '加入餐桌',
-                ActionType.item => widget.item!.name,
-                ActionType.abandon => '放弃餐次？',
-                ActionType.create => '新建餐次',
-                ActionType.meal => '编辑餐次',
-              }),
-              if (error != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Text(
+      child: SheetFrame(
+        header: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 42,
+              height: 4,
+              color: style.rule,
+              margin: const EdgeInsets.only(top: 9),
+            ),
+            Row(
+              children: [
+                const SizedBox(width: 48),
+                Expanded(child: PaperTitle(title)),
+                IconButton(
+                  tooltip: '关闭',
+                  onPressed: saving ? null : leave,
+                  icon: const PenIcon('close', Icons.close),
+                ),
+              ],
+            ),
+          ],
+        ),
+        body: SingleChildScrollView(
+          child: AbsorbPointer(
+            absorbing: busy,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (error != null)
+                  Text(
                     error!,
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.error,
                     ),
                   ),
-                ),
-              if (loading)
-                const LinearProgressIndicator()
-              else if (saving)
-                const LinearProgressIndicator()
-              else if (unresolved != null) ...[
-                const Center(child: Brand(face: 6, width: 80)),
-                const Center(child: PaperTitle('正在等待确认')),
-                Text(
-                  '上次创建结果未知，按原清单核对。\n${unresolved.body["meal_date"] ?? "提交当天"} · ${unresolved.body["name"] ?? mealKinds[unresolved.body["kind"]]} · ${unresolved.submitted.length} 道',
-                ),
-                FilledButton(onPressed: save, child: const Text('用原请求核对')),
-              ] else if (choose) ...[
-                for (final m in choices)
-                  ListTile(
-                    title: Text(m.label),
-                    subtitle: Text(m.hint),
-                    onTap: () => select(m),
-                  ),
-                TextButton(
-                  onPressed: () => select(null),
-                  child: const Text('另建餐次'),
-                ),
-              ] else if (blocked && meal == null)
-                TextButton(
-                  onPressed: () {
-                    blocked = false;
-                    load();
-                  },
-                  child: const Text('重新加载'),
-                )
-              else ...[
-                if (meal != null)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(meal.label),
-                    subtitle: Text(meal.hint),
-                  ),
-                if (comparing && meal != null) ...[
-                  NotePaper(
-                    child: Text(
-                      '餐桌上的备注　${(latestItem == null ? meal.note : latestItem!.note) ?? "无"}',
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('采用最新内容，放弃本次修改'),
-                  ),
-                ],
-                if (action == ActionType.abandon) ...[
+                if (busy) const DelayedBar(),
+                if (unresolved != null) ...[
+                  const Center(child: Brand(face: 6, width: 80)),
+                  const Center(child: PaperTitle('正在等待确认')),
                   Text(
-                    '计划 ${meal!.count} 道，本次不做 ${meal.items.length - meal.count} 道。双方餐桌都会移除这顿饭，不会生成食记。',
+                    '上次创建结果未知，按原清单核对。\n${unresolved.body["meal_date"] ?? "提交当天"} · ${unresolved.body["name"] ?? mealKinds[unresolved.body["kind"]]} · ${unresolved.submitted.length} 道',
                   ),
-                  OutlinedButton(
-                    autofocus: true,
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('保留餐次'),
-                  ),
-                ] else if (action == ActionType.item) ...[
-                  if (widget.item!.skipped) const Text('保存后将同步恢复到双方餐桌。'),
-                  SwitchListTile(
-                    title: const Text('本次不做'),
-                    value: skipped,
-                    onChanged: (v) => setState(() => skipped = v),
-                  ),
-                ] else if (meal == null || action == ActionType.meal) ...[
-                  Wrap(
-                    spacing: 6,
-                    children: [
-                      for (final entry in mealKinds.entries)
-                        ChoiceChip(
-                          label: Text(entry.value),
-                          selected: kind == entry.key,
-                          onSelected: (_) => setState(() => kind = entry.key),
-                        ),
-                    ],
-                  ),
+                  FilledButton(onPressed: save, child: const Text('用原请求核对')),
+                ] else if (blocked && meal == null)
                   TextButton(
-                    onPressed: datePicker,
-                    child: Text(day ?? '家庭今天 · ${table.today}'),
-                  ),
-                  if (meal != null)
-                    TextField(
-                      controller: name,
-                      maxLength: 100,
-                      onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(labelText: '自定义名称（可选）'),
+                    onPressed: () {
+                      blocked = false;
+                      load();
+                    },
+                    child: const Text('重新加载'),
+                  )
+                else if (!loading) ...[
+                  if (item != null)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: DishPicture(
+                        name: item.name,
+                        width: 62,
+                        cover: item.cover,
+                        cutout: item.cutout,
+                        fetch: photos.thumbnail,
+                      ),
+                      title: Text(item.name, style: style.heading(19)),
+                      subtitle: meal?.date == table.today
+                          ? null
+                          : Text(meal!.label),
+                    ),
+                  if (comparing) ...[
+                    Text('餐桌上的最新备注', style: style.heading(17)),
+                    Text(
+                      (item == null ? meal?.note : latestItem?.note) ?? '无备注',
+                    ),
+                    const PaperRule(),
+                    const Text('我刚写的'),
+                  ],
+                  if (item != null) ...[
+                    if (item.skipped) const Text('保存后将同步恢复到双方餐桌。'),
+                    MealInput(
+                      note,
+                      redraw,
+                      focus: !item.skipped,
+                      hint: '比如少放糖、微辣、不放香菜……',
+                    ),
+                  ] else if (table.today != null)
+                    ...fields(editing: editing),
+                  if (blocked && note.text.isNotEmpty)
+                    TextButton(
+                      onPressed: () =>
+                          Clipboard.setData(ClipboardData(text: note.text)),
+                      child: const Text('复制备注'),
+                    ),
+                  if (comparing)
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: Text(item == null ? '采用最新内容，放弃本次修改' : '保留餐桌上的备注'),
                     ),
                 ],
-                if (action == ActionType.item ||
-                    action == ActionType.meal ||
-                    meal == null)
-                  TextField(
-                    controller: note,
-                    onChanged: (_) => setState(() {}),
-                    maxLength: 2000,
-                    minLines: 1,
-                    maxLines: 3,
-                    decoration: InputDecoration(
-                      labelText: comparing
-                          ? '我刚写的'
-                          : action == ActionType.item
-                          ? '逐菜备注'
-                          : '整餐备注',
-                    ),
-                  ),
-                if (!blocked)
-                  FilledButton(
-                    style: action == ActionType.abandon
-                        ? FilledButton.styleFrom(
-                            backgroundColor: const Color(0xffad3926),
-                          )
-                        : null,
-                    onPressed: save,
-                    child: Text(recheck ? '核对原餐次' : label),
-                  ),
               ],
-              TextButton(
-                onPressed: saving ? null : leave,
-                child: Text(unresolved == null ? '取消' : '稍后处理'),
-              ),
-            ],
+            ),
           ),
         ),
+        footer: unresolved != null || blocked || loading
+            ? null
+            : FilledButton(
+                onPressed:
+                    saving ||
+                        (!recheck && (editing || item != null) && changesEmpty)
+                    ? null
+                    : save,
+                child: Text(label),
+              ),
       ),
     );
   }
+
+  bool get changesEmpty => widget.item != null
+      ? !widget.item!.skipped && _text(note.text) == widget.item!.note
+      : changes().isEmpty;
 }

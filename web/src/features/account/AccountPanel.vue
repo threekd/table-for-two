@@ -237,7 +237,11 @@ function logout() {
   <Studio v-if="profile" :profile="profile">
     <template #default="{ close }">
       <div class="acct-identity">
-        <Avatar :id="profile.member.id" :photo="profile.member.avatar?.id" />
+        <Avatar
+          :id="profile.member.id"
+          :preset="profile.member.avatar_preset"
+          :photo="profile.member.avatar?.id"
+        />
         <div>
           <strong>{{ profile.member.nickname }}</strong><small
             >@{{ profile.member.username }}</small

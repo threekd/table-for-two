@@ -153,7 +153,7 @@ void main() {
     await tap(t, find.byTooltip('选择洋葱炒鸡蛋'));
     await tap(t, find.text('加入餐桌'));
     await tap(t, find.text('新建餐次'));
-    await tap(t, find.text('＋ 添加整餐备注'));
+    await tap(t, find.text('添加整餐备注'));
     await t.enterText(find.byType(TextField).last, '晚点吃');
     await tap(t, find.text('今天 · 晚餐').last);
     await tap(t, find.text('继续编辑'));

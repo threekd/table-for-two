@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../design/recipe_style.dart';
 import 'channel.dart';
 
-const _brand = Brand(width:92);
+const _brand = Brand(width: 108);
 
 Future<void> showUpdate(BuildContext context, Updates u) async {
   if (u.closed || u.next == null || !context.mounted) return;
@@ -101,10 +101,7 @@ Future<void> showUpdate(BuildContext context, Updates u) async {
                   ),
                 ),
               if (u.busy && !u.ready)
-                TextButton(
-                  onPressed: u.pause,
-                  child: const Text('暂停下载'),
-                ),
+                TextButton(onPressed: u.pause, child: const Text('暂停下载')),
               if (!u.busy && !u.ready && u.bytes > 0)
                 TextButton(onPressed: u.discard, child: const Text('取消下载')),
               TextButton(
@@ -153,6 +150,7 @@ class _AboutState extends State<AppAbout> {
       return AlertDialog(
         scrollable: true,
         title: const Text('版本更新记录'),
+
         content: FutureBuilder<List<BuildInfo>>(
           future: history,
           builder: (_, snap) {
@@ -204,11 +202,11 @@ class _AboutState extends State<AppAbout> {
                   style: TextStyle(color: style.muted),
                 ),
               ),
-              const SizedBox(height: 30),
+              const SizedBox(height: 22),
               const PaperRule(),
               if (u.enabled) ...[
                 ListTile(
-                  leading: const Icon(Icons.system_update),
+                  leading: const PenIcon("download", Icons.system_update),
                   title: const Text('检查更新'),
                   subtitle: Text(
                     u.checking
@@ -219,6 +217,8 @@ class _AboutState extends State<AppAbout> {
                         ? '立即安装'
                         : u.next != null
                         ? '新版本 · ${u.next!.label}'
+                        : u.message.isEmpty
+                        ? '轻点检查可用版本'
                         : u.message,
                   ),
                   onTap: u.checking
@@ -245,11 +245,20 @@ class _AboutState extends State<AppAbout> {
                   ),
                 ),
                 ListTile(
-                  leading: const Icon(Icons.history),
+                  leading: const PenIcon("clock", Icons.history),
                   title: const Text('版本更新记录'),
+                  trailing: const PenIcon(
+                    'right',
+                    Icons.chevron_right,
+                    size: 18,
+                  ),
                   onTap: records,
                 ),
                 SwitchListTile(
+                  activeTrackColor: style.painted
+                      ? const Color(0xff819d79)
+                      : style.ink,
+                  activeThumbColor: Colors.white,
                   title: const Text('自动检查更新'),
                   subtitle: const Text('每天最多自动检查一次'),
                   value: u.automatic,
@@ -257,7 +266,7 @@ class _AboutState extends State<AppAbout> {
                 ),
               ],
               ListTile(
-                leading: const Icon(Icons.description_outlined),
+                leading: const PenIcon("note", Icons.description_outlined),
                 title: const Text('开源许可'),
                 onTap: () => showLicensePage(
                   context: context,

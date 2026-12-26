@@ -12,7 +12,6 @@ import '../account/home_drawer.dart';
 import '../menu/favorites.dart';
 import '../journal/records.dart';
 import '../wishes/wishes.dart';
-import '../wishes/form.dart';
 import '../wishes/pool.dart';
 import '../journal/timeline.dart';
 import '../journal/editor.dart';
@@ -20,6 +19,7 @@ import '../meals/editor.dart';
 import '../meals/meals.dart';
 import '../meals/table_page.dart';
 import '../menu/menu_page.dart';
+import '../menu/selection.dart' show showPicks;
 import 'appearance.dart';
 import 'cooking.dart';
 import 'recipe_view.dart';
@@ -31,7 +31,14 @@ class RecipeLibrary extends StatefulWidget {
   final AccountApi api;
   final Session session;
   final Widget account;
-  final void Function(ReadingOptions, ValueChanged<ReadingOptions>)? onProfile;
+  final ValueChanged<Json>? onHousehold;
+  final void Function(
+    ReadingOptions,
+    ValueChanged<ReadingOptions>,
+    int,
+    VoidCallback,
+  )?
+  onProfile;
   final Future<bool> Function()? onVerify;
   final Future<void> Function() onExpired;
   final LocalAppearance? preferences;
@@ -40,6 +47,7 @@ class RecipeLibrary extends StatefulWidget {
     required this.api,
     required this.session,
     required this.account,
+    this.onHousehold,
     this.onProfile,
     this.onVerify,
     required this.onExpired,
@@ -99,38 +107,13 @@ class _RecipeLibraryState extends State<RecipeLibrary>
   late final hasWishes =
       hasJournal && widget.session.features.contains('wishes');
   late final wishes = Wishes(journal, showRecord, (id) => readRecipe(id));
-  Timer? wishFeedback;
   Future<void> quickWish(BuildContext page) async {
     final term = menu.currentState?.search.text.trim() ?? '';
     FocusScope.of(page).unfocus();
-    final saved = await pushPage<Wish>(page, WishForm(wishes, initial: term));
-    if (saved != null && page.mounted && mounted) {
-      feedbackNote(page, '已放入许愿池', face: 2);
-      wishFeedback?.cancel();
-      setState(() {
-        wishFeedback = Timer(const Duration(seconds: 3), () {
-          if (mounted) setState(() => wishFeedback = null);
-        });
-      });
-    }
+    await pushPage<void>(page, WishPool(wishes, initial: term));
   }
 
-  late final accountPanel = ValueNotifier<Widget>(widget.account);
-  @override
-  void didUpdateWidget(RecipeLibrary oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (hasWishes && widget.account != oldWidget.account) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) accountPanel.value = widget.account;
-      });
-    }
-  }
-
-  Future<void> pool(BuildContext page) async {
-    await pushPage<void>(page, WishPool(wishes));
-    if (mounted && tab == 0) load();
-  }
-
+  bool journalFiltered = false;
   final timeline = GlobalKey<TimelineState>();
 
   void recordChanged(Meal meal) {
@@ -140,14 +123,25 @@ class _RecipeLibraryState extends State<RecipeLibrary>
     if (tab == 3) timeline.currentState?.load(changed: meal);
   }
 
-  Future<void> showRecord(String id) async {
+  Future<void> showRecord(
+    String id, {
+    bool note = false,
+    String? itemId,
+  }) async {
     final theme = RecipeStyle.theme(display.theme);
     await Navigator.push<void>(
       context,
       MaterialPageRoute(
         builder: (_) => Theme(
           data: theme,
-          child: JournalDetail(journal, id, recordChanged, readHistory),
+          child: JournalDetail(
+            journal,
+            id,
+            recordChanged,
+            readHistory,
+            focusNote: note,
+            itemId: itemId,
+          ),
         ),
       ),
     );
@@ -179,6 +173,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                         isScrollControlled: true,
                         useSafeArea: true,
                         builder: (_) => AppearanceSheet(
+                          reader: readings[key],
                           initial: display,
                           onChanged: (value) {
                             update(value);
@@ -328,6 +323,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
     polling?.cancel();
     if (!foreground || !hasTable || inMenu) return;
     if (tab == 3) {
+      if (table.today == null) unawaited(table.refreshIfStale());
       timeline.currentState?.ifStale();
       return;
     }
@@ -364,7 +360,117 @@ class _RecipeLibraryState extends State<RecipeLibrary>
 
   final menu = GlobalKey<MenuPageState>();
   Dish? preview;
+  final scaffold = GlobalKey<ScaffoldState>();
+  bool drawerOpen = false;
   bool showSearch = false;
+  double beforeSearch = 0;
+  List<Dish> original = [];
+  String? originalCursor;
+  final searchFocus = FocusNode();
+  void beginSearch() {
+    original = dishes;
+    originalCursor = cursor;
+    beforeSearch = listScroll.hasClients ? listScroll.offset : 0;
+    setState(() => showSearch = true);
+    query('');
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && showSearch) searchFocus.requestFocus();
+    });
+  }
+
+  void endSearch() {
+    delay?.cancel();
+    requestId++;
+    searchFocus.unfocus();
+    search.clear();
+    setState(() {
+      showSearch = false;
+      dishes = original;
+      cursor = originalCursor;
+      original = [];
+      busy = false;
+      error = null;
+      retryId = null;
+      retryMeal = null;
+      moreFailed = false;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && listScroll.hasClients && !showSearch) {
+        listScroll.jumpTo(
+          beforeSearch.clamp(0.0, listScroll.position.maxScrollExtent),
+        );
+      }
+    });
+    if (dishes.isEmpty) load();
+  }
+
+  void clearSearch() {
+    search.clear();
+    query('');
+    searchFocus.requestFocus();
+  }
+
+  Widget matchText(
+    String value,
+    TextStyle style, {
+    bool highlight = true,
+    int? lines,
+  }) {
+    final q = search.text.trim();
+    final at = value.indexOf(q);
+    if (!highlight || !showSearch || q.isEmpty || at < 0) {
+      return Text(
+        value,
+        style: style,
+        maxLines: lines,
+        overflow: lines == null ? null : TextOverflow.ellipsis,
+      );
+    }
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: value.substring(0, at)),
+          TextSpan(
+            text: q,
+            style: TextStyle(
+              backgroundColor: RecipeStyle.of(context).marker
+                  .withValues(alpha: .42),
+            ),
+          ),
+          TextSpan(text: value.substring(at + q.length)),
+        ],
+      ),
+      style: style,
+      maxLines: lines,
+      overflow: lines == null ? null : TextOverflow.ellipsis,
+    );
+  }
+
+  List<Dish> sortedMatches(List<Dish> input) {
+    final q = search.text.trim().toLowerCase();
+    if (!showSearch || q.isEmpty) return input;
+    int rank(Dish d) {
+      final name = d.name.toLowerCase();
+      return (name == q
+              ? 0
+              : name.contains(q)
+              ? 2
+              : 4) +
+          (table.cooking?.byDish(d.id)?.skipped == false ? 0 : 1);
+    }
+
+    return [
+      for (int i = 0; i < 6; i++)
+        for (final d in input)
+          if (rank(d) == i &&
+              (i < 4 ||
+                  d.ingredients.any(
+                    (ingredient) => ingredient.toLowerCase().contains(q),
+                  )))
+            d,
+    ];
+  }
+
   final search = TextEditingController();
   final listScroll = ScrollController();
   final readings = <(String?, String), ReadingState>{};
@@ -498,30 +604,43 @@ class _RecipeLibraryState extends State<RecipeLibrary>
     }
   }
 
+  int preferenceWrite = 0;
   Future<void> writes = Future.value();
   void update(ReadingOptions value) {
     customized = true;
     setState(() => display = value);
+    final id = ++preferenceWrite;
     writes = writes.then((_) => preferences.write(value)).catchError((
       Object e,
     ) {
-      if (mounted) {
+      if (mounted && preferenceWrite == id) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('设置仅在本次使用期间生效')));
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: const Text('设置仅在本次使用期间生效'),
+              action: SnackBarAction(
+                label: '重试',
+                onPressed: () {
+                  if (mounted && preferenceWrite == id) update(value);
+                },
+              ),
+            ),
+          );
       }
     });
   }
 
   @override
   void dispose() {
-    wishFeedback?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     delay?.cancel();
     polling?.cancel();
     if (hasTable) table.dispose();
-    if (hasWishes) accountPanel.dispose();
+
     updates.dispose();
     favorites.dispose();
+    searchFocus.dispose();
     search.dispose();
     listScroll.dispose();
     super.dispose();
@@ -568,12 +687,12 @@ class _RecipeLibraryState extends State<RecipeLibrary>
     requestId++;
     setState(() {
       error = null;
-      busy = true;
+      busy = !showSearch || value.trim().isNotEmpty;
       cursor = null;
       dishes = [];
     });
     if (listScroll.hasClients) listScroll.jumpTo(0);
-    delay = Timer(const Duration(milliseconds: 280), () => load());
+    if (busy) delay = Timer(const Duration(milliseconds: 300), () => load());
   }
 
   Future<void> load({
@@ -583,6 +702,12 @@ class _RecipeLibraryState extends State<RecipeLibrary>
     bool quiet = false,
     bool force = false,
   }) async {
+    if (showSearch &&
+        search.text.trim().isEmpty &&
+        id == null &&
+        selected == null) {
+      return;
+    }
     if (quiet) meal = readingMeal;
     delay?.cancel();
     final current = ++requestId;
@@ -607,17 +732,22 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                     return;
                   }
                   setState(() {
-                    dishes = rows(raw, 'items').map(Dish.new).toList();
+                    dishes = sortedMatches(
+                      rows(raw, 'items').map(Dish.new).toList(),
+                    );
                     cursor = raw['next_cursor'];
                   });
                 },
         );
         if (!mounted || current != requestId) return;
+
         favorites.accept(page.dishes, read);
-        dishes = {
-          for (final d in [...(more ? dishes : <Dish>[]), ...page.dishes])
-            d.id: d,
-        }.values.toList();
+        dishes = sortedMatches(
+          {
+            for (final d in [...(more ? dishes : <Dish>[]), ...page.dishes])
+              d.id: d,
+          }.values.toList(),
+        );
         cursor = page.next;
         if (!more &&
             search.text.isEmpty &&
@@ -721,7 +851,18 @@ class _RecipeLibraryState extends State<RecipeLibrary>
 
   void switchTab(int destination) {
     FocusScope.of(context).unfocus();
-    if (destination == tab) return;
+    if (destination == tab) {
+      if (tab == 3) timeline.currentState?.top();
+      if (tab == 0 && listScroll.hasClients) {
+        listScroll.animateTo(
+          0,
+          duration: const Duration(milliseconds: 230),
+          curve: Curves.easeOut,
+        );
+      }
+      return;
+    }
+    if (tab == 0 && showSearch) endSearch();
     if (preview != null || retryId != null) {
       preview = null;
       requestId++;
@@ -756,7 +897,21 @@ class _RecipeLibraryState extends State<RecipeLibrary>
     });
   }
 
-  void settings() {
+  void settings({bool themes = false}) {
+    if (themes) {
+      Navigator.push<void>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => AppearanceSheet(
+            initial: display,
+            showTheme: true,
+            fullPage: true,
+            onChanged: update,
+          ),
+        ),
+      );
+      return;
+    }
     showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
@@ -764,6 +919,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
       clipBehavior: Clip.antiAlias,
       builder: (_) => AppearanceSheet(
         initial: display,
+        showTheme: !hasMenu,
         onChanged: update,
         reader: selected == null
             ? null
@@ -782,17 +938,25 @@ class _RecipeLibraryState extends State<RecipeLibrary>
         builder: (context) {
           final style = RecipeStyle.of(context);
           final showingMenu = inMenu && dish == null;
+          final searching = tab == 0 && dish == null && showSearch;
           final searchMenu =
               showingMenu && menu.currentState?.searching == true;
           return PopScope(
             canPop:
+                !drawerOpen &&
                 dish == null &&
                 (!hasMenu ||
                     (inMenu && !(menu.currentState?.searching ?? false))),
             onPopInvokedWithResult: (popped, result) {
               if (popped) return;
+              if (drawerOpen) {
+                scaffold.currentState?.closeDrawer();
+                return;
+              }
               if (dish != null) {
                 back();
+              } else if (searching) {
+                endSearch();
               } else if (!inMenu) {
                 switchTab(1);
               } else if (menu.currentState?.searching == true) {
@@ -801,6 +965,8 @@ class _RecipeLibraryState extends State<RecipeLibrary>
               }
             },
             child: Scaffold(
+              key: scaffold,
+              onDrawerChanged: (open) => setState(() => drawerOpen = open),
               drawer: dish == null
                   ? hasWishes
                         ? HomeDrawer(
@@ -809,16 +975,47 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                             session: widget.session,
                             profile: widget.onProfile == null
                                 ? null
-                                : () => widget.onProfile!(display, update),
-                            pool: () => pool(context),
-                            appearance: settings,
+                                : () => widget.onProfile!(
+                                    display,
+                                    update,
+                                    table.draft.length,
+                                    () {
+                                      if (!mounted) return;
+                                      switchTab(1);
+                                      WidgetsBinding.instance
+                                          .addPostFrameCallback((_) {
+                                            if (!context.mounted) return;
+                                            showPicks(
+                                              context,
+                                              table.draft,
+                                              repository.thumbnail,
+                                              () => submit(
+                                                context,
+                                                ActionType.submit,
+                                              ),
+                                            );
+                                          });
+                                    },
+                                  ),
+                            family: () => pushPage<void>(
+                              context,
+                              Scaffold(
+                                appBar: AppBar(
+                                  centerTitle: true,
+                                  title: const PaperTitle('餐桌与成员'),
+                                ),
+                                body: MemberDirectory(
+                                  widget.api,
+                                  widget.session,
+                                  widget.onExpired,
+                                  changed: widget.onHousehold,
+                                ),
+                              ),
+                            ),
+                            appearance: () => settings(themes: true),
                             server: () => pushPage<void>(
                               context,
-                              ServerPage(
-                                widget.api,
-                                widget.session,
-                                accountPanel,
-                              ),
+                              ServerPage(widget.api, widget.session),
                             ),
                           )
                         : Drawer(
@@ -836,7 +1033,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                                     title: const Text('主题与阅读设置'),
                                     onTap: () {
                                       Navigator.pop(context);
-                                      settings();
+                                      settings(themes: true);
                                     },
                                   ),
                                 ],
@@ -902,7 +1099,48 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                       ),
                     )
                   : null,
-              appBar: searchMenu
+              appBar: searching
+                  ? AppBar(
+                      automaticallyImplyLeading: false,
+                      titleSpacing: 12,
+                      title: TextField(
+                        focusNode: searchFocus,
+                        controller: search,
+                        onChanged: query,
+                        onSubmitted: (v) {
+                          if (v.trim().isNotEmpty) load();
+                        },
+                        textInputAction: TextInputAction.search,
+                        decoration: InputDecoration(
+                          hintText: '搜索菜名或食材',
+                          prefixIcon: const Padding(
+                            padding: EdgeInsets.all(12),
+                            child: PenIcon('search', Icons.search),
+                          ),
+                          suffixIcon: search.text.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: '清空搜索',
+                                  onPressed: clearSearch,
+                                  icon: const Icon(Icons.close),
+                                ),
+                          isDense: true,
+                          filled: true,
+                          fillColor: style.accent.withValues(alpha: .38),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(22),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: endSearch,
+                          child: const Text('取消'),
+                        ),
+                      ],
+                    )
+                  : searchMenu
                   ? AppBar(
                       automaticallyImplyLeading: false,
                       leading: IconButton(
@@ -934,7 +1172,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                             )
                           : BackButton(onPressed: back),
                       titleSpacing: 0,
-                      centerTitle: dish == null && !showingMenu,
+                      centerTitle: !showingMenu,
                       title: showingMenu
                           ? Brand(
                               width: 40,
@@ -944,34 +1182,44 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                                   MediaQuery.sizeOf(context).width >= 335,
                             )
                           : readingMeal != null
-                          ? Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  readingMeal!.name,
-                                  style: style.heading(18),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                Text(
-                                  readingMeal!.date,
-                                  style: TextStyle(
-                                    color: style.muted,
-                                    fontSize: 12,
+                          ? Text(
+                              '${readingMeal!.name} · ${readingMeal!.planned.length}道菜',
+                              style: style.heading(19),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            )
+                          : tab == 2 && hasTable && dish == null
+                          ? ListenableBuilder(
+                              listenable: Listenable.merge([
+                                table,
+                                table.compactTitle,
+                              ]),
+                              builder: (_, _) {
+                                final m = table.current;
+                                final compact =
+                                    table.compactTitle.value && m != null;
+                                return AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 160),
+                                  child: Text(
+                                    compact ? '${m.name} · ${m.count}道' : '餐桌',
+                                    key: ValueKey(compact),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: style.heading(compact ? 19 : 26),
                                   ),
-                                ),
-                              ],
+                                );
+                              },
                             )
                           : Text(
-                              dish?.name ??
-                                  (tab == 3
-                                      ? '食记'
-                                      : tab == 2
-                                      ? '餐桌'
-                                      : hasMenu
-                                      ? '菜谱'
-                                      : widget.session.household),
+                              dish != null
+                                  ? '菜谱详情'
+                                  : (tab == 3
+                                        ? '食记'
+                                        : tab == 2
+                                        ? '餐桌'
+                                        : hasMenu
+                                        ? '菜谱'
+                                        : widget.session.household),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: style.heading(dish == null ? 26 : 20),
@@ -980,28 +1228,27 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                         if (showingMenu && hasWishes)
                           TextButton(
                             onPressed: () => quickWish(context),
-                            child: wishFeedback == null
-                                ? Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const PenIcon(
-                                        'star',
-                                        Icons.star_border,
-                                        size: 18,
-                                      ),
-                                      Text('许愿', style: style.heading(17)),
-                                    ],
-                                  )
-                                : Semantics(
-                                    liveRegion: true,
-                                    label: '已放入许愿池，继续许愿',
-                                    child: const Icon(Icons.check_rounded),
-                                  ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const PenIcon(
+                                  'star',
+                                  Icons.star_border,
+                                  size: 18,
+                                ),
+                                Text('许愿', style: style.heading(17)),
+                              ],
+                            ),
                           ),
                         if (tab == 3) ...[
                           IconButton(
                             tooltip: '筛选食记',
-                            icon: const PenIcon('filter', Icons.tune),
+                            icon: Swash(
+                              color: journalFiltered
+                                  ? RecipeStyle.of(context).accent
+                                  : Colors.transparent,
+                              child: const PenIcon('filter', Icons.tune),
+                            ),
                             onPressed: () =>
                                 timeline.currentState?.toggleFilters(),
                           ),
@@ -1037,21 +1284,24 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                           )
                         else ...[
                           if (dish != null) FavoriteButton(favorites, dish),
-                          IconButton(
-                            tooltip: '阅读设置',
-                            onPressed: settings,
-                            icon: const Icon(Icons.text_fields_rounded),
-                          ),
                           if (dish == null && hasTable)
                             IconButton(
                               tooltip: '搜索菜谱',
                               icon: const PenIcon('search', Icons.search),
-                              onPressed: () {
-                                setState(() => showSearch = !showSearch);
-                                if (listScroll.hasClients) listScroll.jumpTo(0);
-                              },
-                            )
-                          else
+                              onPressed: beginSearch,
+                            ),
+                          IconButton(
+                            tooltip: '阅读设置',
+                            onPressed: settings,
+                            icon: const Text(
+                              'Aa',
+                              style: TextStyle(
+                                fontSize: 19,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          if (dish != null || !hasTable)
                             IconButton(
                               tooltip: '刷新',
                               onPressed: busy ? null : refresh,
@@ -1121,6 +1371,9 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                               readingMeal!.planned.length > 1)
                             DishTabs(
                               items: readingMeal!.planned,
+                              meal: readingMeal!,
+                              repository: repository,
+                              reading: (id) => readings[(readingMeal!.id, id)],
                               id: dish!.id,
                               open: (id) => readMeal(readingMeal!, id),
                             ),
@@ -1182,6 +1435,17 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                               : null,
                           opening: busy && preview != null,
                           onRecipe: openRecipe,
+                          onHistory: hasJournal
+                              ? (dish) => pushPage<void>(
+                                  context,
+                                  History(
+                                    journal,
+                                    dish.id,
+                                    dish.name,
+                                    showRecord,
+                                  ),
+                                )
+                              : null,
                         ),
                       if (hasTable)
                         TablePage(
@@ -1197,6 +1461,10 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                       if (hasJournal)
                         Timeline(
                           key: timeline,
+                          openNote: (id, itemId) =>
+                              showRecord(id, note: true, itemId: itemId),
+                          filterChanged: (v) =>
+                              setState(() => journalFiltered = v),
                           api: journal,
                           open: showRecord,
                           switchTab: switchTab,
@@ -1212,162 +1480,211 @@ class _RecipeLibraryState extends State<RecipeLibrary>
     );
   }
 
-  Widget library(RecipeStyle s) => ListView.builder(
-    controller: listScroll,
-    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-    physics: const AlwaysScrollableScrollPhysics(),
-    padding: const EdgeInsets.fromLTRB(20, 6, 20, 32),
-    itemCount: dishes.length + 2,
-    itemBuilder: (context, index) {
-      if (index == 0) {
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(0, 4, 0, 8),
-          child: Column(
-            children: [
-              if (!hasTable || showSearch || search.text.isNotEmpty)
-                TextField(
-                  autofocus: hasTable && showSearch,
-                  controller: search,
-                  onChanged: query,
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: (_) => load(),
-                  decoration: InputDecoration(
-                    hintText: '搜索菜名或食材',
-                    prefixIcon: const Icon(Icons.search),
-                    suffixIcon: search.text.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: '清空搜索',
-                            onPressed: () {
-                              search.clear();
-                              query('');
-                            },
-                            icon: const Icon(Icons.close),
-                          ),
-                    filled: true,
-                    fillColor: s.accent.withValues(alpha: .43),
-                    isDense: true,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                ),
-              if (hasTable &&
-                  (table.cooking != null ||
-                      dishes.isNotEmpty ||
-                      table.error != null))
-                CookingHeader(
-                  toMenu: () => switchTab(1),
-                  step: (meal, id) =>
-                      readings[(meal, id)]?.bookmark ??
-                      readings[(meal, id)]?.step?.$1,
-                  table: table,
-                  repository: repository,
-                  open: readMeal,
-                  toTable: () {
-                    table.manualRefresh(select: table.cooking!.id);
-                    switchTab(2);
-                  },
-                ),
-              Row(
-                children: [
-                  Expanded(
-                    child: hasTable
-                        ? const Align(
-                            alignment: Alignment.centerLeft,
-                            child: PaperTitle('全部菜谱'),
-                          )
-                        : const RecipeHeading('我的菜谱'),
-                  ),
-                  Text(
-                    '${dishes.length}${cursor == null ? "" : "+"} 道',
-                    style: TextStyle(color: s.muted),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-            ],
-          ),
-        );
-      }
-      final i = index - 1;
-      if (i == dishes.length) {
-        if (cursor != null) {
-          return TextButton(
-            onPressed: busy ? null : () => load(more: true),
-            child: const Text('加载更多'),
-          );
-        }
-        if (i != 0 || busy || error != null) return const SizedBox.shrink();
-        return Padding(
-          padding: const EdgeInsets.only(top: 54),
-          child: Column(
-            children: [
-              Scene(search.text.isEmpty ? 3 : 5),
-              const SizedBox(height: 22),
-              Text(
-                search.text.trim().isEmpty ? '还没有菜谱' : '没有匹配的菜谱',
-                style: s.heading(22),
-              ),
-              Text(
-                search.text.trim().isEmpty ? '在电脑端保存菜谱，再下拉刷新。' : '换个菜名或食材试试。',
-              ),
-            ],
-          ),
-        );
-      }
-      final d = dishes[i];
-      final hint = [...d.ingredients].join(' · ');
-      return Column(
-        key: ValueKey(d.id),
+  Widget library(RecipeStyle s) {
+    if (showSearch && search.text.trim().isEmpty) {
+      return ListView(
         children: [
-          InkWell(
-            onTap: busy
-                ? null
-                : () {
-                    FocusScope.of(context).unfocus();
-                    load(id: d.id);
-                  },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 11),
-              child: Row(
-                children: [
-                  DishPicture(
-                    name: d.name,
-                    ingredients: d.ingredients,
-                    width: 76,
-                    cover: d.cover,
-                    cutout: d.cutout,
-                    fetch: repository.thumbnail,
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(d.name, style: s.heading(21)),
-                        if (!d.hasSteps || hint.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 5),
-                            child: Text(
-                              !d.hasSteps ? '待补充菜谱' : hint,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: s.muted, fontSize: 13),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const Icon(Icons.chevron_right),
-                ],
-              ),
-            ),
-          ),
-          const PaperRule(),
+          const SizedBox(height: 60),
+          const Center(child: Scene(3, width: 188)),
+          Center(child: Text('输入菜名或主要食材', style: s.heading(18))),
         ],
       );
-    },
-  );
+    }
+    return ListView.builder(
+      controller: listScroll,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(20, 6, 20, 32),
+      itemCount: dishes.length + 2,
+      itemBuilder: (context, index) {
+        if (index == 0) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(0, 4, 0, 8),
+            child: Column(
+              children: [
+                if (!hasTable)
+                  TextField(
+                    autofocus: hasTable && showSearch,
+                    controller: search,
+                    onChanged: query,
+                    textInputAction: TextInputAction.search,
+                    onSubmitted: (_) => load(),
+                    decoration: InputDecoration(
+                      hintText: '搜索菜名或食材',
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: search.text.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: '清空搜索',
+                              onPressed: () {
+                                search.clear();
+                                query('');
+                              },
+                              icon: const Icon(Icons.close),
+                            ),
+                      filled: true,
+                      fillColor: s.accent.withValues(alpha: .43),
+                      isDense: true,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                if (hasTable &&
+                    !showSearch &&
+                    (table.activeMeals.isNotEmpty ||
+                        dishes.isNotEmpty ||
+                        table.error != null))
+                  CookingHeader(
+                    toMenu: () {
+                      final meal = table.cooking;
+                      if (meal != null && meal.items.isEmpty) {
+                        if (table.draft.length > 0 &&
+                            table.target?.id != meal.id) {
+                          table.manualRefresh(select: meal.id);
+                          switchTab(2);
+                          return;
+                        }
+                        table.setTarget(meal);
+                      }
+                      switchTab(1);
+                    },
+                    reading: (meal, id) => readings[(meal, id)],
+                    table: table,
+                    repository: repository,
+                    open: readMeal,
+                    toTable: () {
+                      table.manualRefresh(select: table.cooking!.id);
+                      switchTab(2);
+                    },
+                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: hasTable
+                          ? Align(
+                              alignment: Alignment.centerLeft,
+                              child: showSearch
+                                  ? const PaperTitle('搜索结果')
+                                  : Swash(
+                                      color: s.painted
+                                          ? const Color(0x999fbc72)
+                                          : s.marker,
+                                      underline: true,
+                                      child: Text('全部菜谱', style: s.heading(24)),
+                                    ),
+                            )
+                          : const RecipeHeading('我的菜谱'),
+                    ),
+                    Text(
+                      '${dishes.length}${cursor == null ? "" : "+"} 道',
+                      style: TextStyle(color: s.muted),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+              ],
+            ),
+          );
+        }
+        final i = index - 1;
+        if (i == dishes.length) {
+          if (cursor != null) {
+            return TextButton(
+              onPressed: busy ? null : () => load(more: true),
+              child: const Text('加载更多'),
+            );
+          }
+          if (i != 0 || busy || error != null) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.only(top: 54),
+            child: Column(
+              children: [
+                Scene(search.text.isEmpty ? 3 : 5),
+                const SizedBox(height: 22),
+                Text(
+                  search.text.trim().isEmpty ? '还没有菜谱' : '没有找到相关菜谱',
+                  style: s.heading(22),
+                ),
+                Text(
+                  search.text.trim().isEmpty ? '在电脑端保存菜谱，再下拉刷新。' : '换个菜名或食材试试。',
+                ),
+                if (showSearch)
+                  TextButton(onPressed: clearSearch, child: const Text('清空搜索')),
+              ],
+            ),
+          );
+        }
+        final d = dishes[i];
+        final current =
+            showSearch && table.cooking?.byDish(d.id)?.skipped == false;
+        final matched = d.ingredients.where(
+          (e) => e.contains(search.text.trim()),
+        );
+        final hint =
+            (showSearch ? {...matched, ...d.ingredients} : d.ingredients)
+                .take(3)
+                .join(' · ');
+        return Column(
+          key: ValueKey(d.id),
+          children: [
+            InkWell(
+              onTap: busy
+                  ? null
+                  : () {
+                      FocusScope.of(context).unfocus();
+                      if (current) {
+                        readMeal(table.cooking!, d.id);
+                      } else {
+                        load(id: d.id);
+                      }
+                    },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 9),
+                child: Row(
+                  children: [
+                    DishPicture(
+                      name: d.name,
+                      ingredients: d.ingredients,
+                      width: 66,
+                      cover: d.cover,
+                      cutout: d.cutout,
+                      fetch: repository.thumbnail,
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          matchText(d.name, s.heading(19), lines: 3),
+                          if (!d.hasSteps || hint.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: matchText(
+                                !d.hasSteps ? '待补充菜谱' : hint,
+                                TextStyle(color: s.muted, fontSize: 14),
+                                highlight: !d.name.contains(search.text.trim()),
+                                lines: 1,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (current || !d.listed)
+                      Text(
+                        current ? '本餐' : '未上架',
+                        style: TextStyle(color: s.muted, fontSize: 13),
+                      ),
+                    const Icon(Icons.chevron_right, size: 20),
+                  ],
+                ),
+              ),
+            ),
+            const PaperRule(),
+          ],
+        );
+      },
+    );
+  }
 }

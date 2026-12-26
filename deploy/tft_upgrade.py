@@ -45,7 +45,7 @@ def manifest(base, state):
             / f"table-for-two-{state['release']}-linux-amd64.tar",
         )
         and data["api"] == 1
-        and data["schema"] in ("004", "005", "006")
+        and data["schema"] in ("004", "005", "006", "007")
         and data["parser"] == "1",
         "Matching release files required",
     )
@@ -520,6 +520,8 @@ def change(base, state, target, action, source=None):
             # Only a forward migration may add the two empty journal tables.
             expected.setdefault("journal_entries", 0)
             expected.setdefault("item_photos", 0)
+        if not source and result["schema"] == "007" and "avatar_presets" not in expected:
+            expected["avatar_presets"] = 0
         require(result["counts"] == expected, "Changed inventory")
         blocked(state)
         mark(base, job, "review")

@@ -10,13 +10,37 @@ import 'recipes.dart';
 import '../../design/recipe_style.dart';
 import '../../design/dish_picture.dart';
 
+List<Json> supplementalAmounts(Json step) {
+  final body = (step['text'] as String? ?? '').replaceAll(RegExp(r'\s+'), '');
+  return rows(step, 'amounts').where((a) {
+    final pair = '${a["name"]}${a["amount"]}'.replaceAll(RegExp(r'\s+'), '');
+    return pair.isEmpty ||
+        !RegExp(RegExp.escape(pair) + r'(?=[，,、。；;：:）)！!?]|$)').hasMatch(body);
+  }).toList();
+}
+
+int ingredientCount(Json data) => rows(
+  data,
+  'ingredient_groups',
+).fold<int>(0, (n, g) => n + rows(g, 'items').length);
+
+final readingRoutes = RouteObserver<PageRoute<dynamic>>();
+
 class ReadingState {
+  bool get hasProgress =>
+      offset > 0 ||
+      bookmark != null ||
+      checked.isNotEmpty ||
+      !ingredients ||
+      !preparation;
+  (int, double)? ingredient;
   bool ingredients = true, preparation = true;
   final checked = <int>{};
   double offset = 0;
   int? bookmark;
+  int prepCount = 0;
   VoidCallback? reset;
-  ValueChanged<bool>? wake;
+  Future<void> Function(bool)? wake;
   (int, double)? step;
 }
 
@@ -36,7 +60,8 @@ class RecipeView extends StatefulWidget {
   State<RecipeView> createState() => _RecipeViewState();
 }
 
-class _RecipeViewState extends State<RecipeView> {
+class _RecipeViewState extends State<RecipeView>
+    with RouteAware, WidgetsBindingObserver {
   late final progress = widget.reading ?? ReadingState();
   Set<int> get prepared => progress.checked;
   late final scroll = ScrollController(
@@ -53,28 +78,68 @@ class _RecipeViewState extends State<RecipeView> {
   @override
   void initState() {
     super.initState();
+    progress.prepCount = widget.dish.content == null
+        ? 0
+        : rows(widget.dish.content!, 'preparation').length;
     progress.reset = reset;
     progress.wake = wake;
     restoreStep();
-    if (Platform.isAndroid) restoreWake();
+    WidgetsBinding.instance.addObserver(this);
   }
 
   static const screen = MethodChannel('table_for_two/reading');
+  PageRoute<dynamic>? page;
+  static _RecipeViewState? holder;
+  bool visible = true, foreground = true;
+  int sequence = 0;
   Future<void> restoreWake() async {
+    if (!Platform.isAndroid || !visible || !foreground) return;
+    final token = ++sequence;
     try {
       final enabled =
           await SharedPreferencesAsync().getBool('reading.wake') ?? false;
-      if (mounted && enabled) wake(true);
+      if (mounted && token == sequence) await wake(enabled);
     } on Exception {
       return;
     }
   }
 
   Future<void> wake(bool enabled) async {
-    try {
-      await screen.invokeMethod('keepOn', enabled);
-    } on Exception {
-      return;
+    sequence++;
+    if (!Platform.isAndroid) return;
+    if (enabled) {
+      if (!visible || !foreground || !mounted) return;
+      holder = this;
+    } else {
+      if (holder != this) return;
+      holder = null;
+    }
+    await screen.invokeMethod('keepOn', enabled);
+  }
+
+  void release() {
+    wake(false).catchError((Object _) {});
+  }
+
+  @override
+  void didPushNext() {
+    visible = false;
+    release();
+  }
+
+  @override
+  void didPopNext() {
+    visible = true;
+    restoreWake();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    foreground = state == AppLifecycleState.resumed;
+    if (foreground) {
+      restoreWake();
+    } else {
+      release();
     }
   }
 
@@ -83,6 +148,8 @@ class _RecipeViewState extends State<RecipeView> {
       progress.checked.clear();
       progress.bookmark = null;
       progress.step = null;
+      progress.ingredient = null;
+      progress.offset = 0;
       progress.ingredients = progress.preparation = true;
     });
     scroll.jumpTo(0);
@@ -91,6 +158,9 @@ class _RecipeViewState extends State<RecipeView> {
   @override
   void didUpdateWidget(RecipeView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.dish.content != null) {
+      progress.prepCount = rows(widget.dish.content!, 'preparation').length;
+    }
     if (widget.note != oldWidget.note || widget.dish != oldWidget.dish) {
       saveStep();
       restoreStep();
@@ -102,25 +172,32 @@ class _RecipeViewState extends State<RecipeView> {
     final viewport = context.findRenderObject() as RenderBox?;
     if (viewport == null || !viewport.hasSize || !viewport.attached) return;
     progress.step = null;
+    progress.ingredient = null;
     if (scroll.offset <= 0) return;
-    for (final entry in anchors.entries) {
+    for (final entry in [...ingredientKeys.entries, ...anchors.entries]) {
       final box = entry.value.currentContext?.findRenderObject() as RenderBox?;
       if (box == null || !box.attached || !box.hasSize) continue;
       final y = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
       if (y >= viewport.size.height || y + box.size.height <= 0) continue;
-      progress.step = (entry.key, y);
+      if (entry.key < 0) {
+        progress.ingredient = (entry.key, y);
+      } else {
+        progress.step = (entry.key, y);
+      }
       break;
     }
   }
 
   void restoreStep() {
-    final anchor = progress.step;
+    final anchor = progress.step ?? progress.ingredient;
     if (anchor == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !scroll.hasClients) return;
       final viewport = context.findRenderObject() as RenderBox?;
       final box =
-          anchors[anchor.$1]?.currentContext?.findRenderObject() as RenderBox?;
+          (anchor.$1 < 0 ? ingredientKeys : anchors)[anchor.$1]?.currentContext
+                  ?.findRenderObject()
+              as RenderBox?;
       if (box == null ||
           !box.attached ||
           viewport == null ||
@@ -137,6 +214,7 @@ class _RecipeViewState extends State<RecipeView> {
     });
   }
 
+  final ingredientKeys = <int, GlobalKey>{};
   final anchors = <int, GlobalKey>{};
   late RecipeStyle style;
   (RecipeStyle, double)? layout;
@@ -144,6 +222,13 @@ class _RecipeViewState extends State<RecipeView> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route is PageRoute<dynamic> && route != page) {
+      readingRoutes.unsubscribe(this);
+      page = route;
+      readingRoutes.subscribe(this, route);
+      restoreWake();
+    }
     style = RecipeStyle.of(context);
     final next = (style, MediaQuery.textScalerOf(context).scale(16));
     if (layout != null && layout != next && scroll.hasClients) {
@@ -157,7 +242,9 @@ class _RecipeViewState extends State<RecipeView> {
   void dispose() {
     progress.reset = null;
     progress.wake = null;
-    wake(false);
+    readingRoutes.unsubscribe(this);
+    WidgetsBinding.instance.removeObserver(this);
+    release();
     scroll.dispose();
     super.dispose();
   }
@@ -165,133 +252,190 @@ class _RecipeViewState extends State<RecipeView> {
   Widget label(
     String text, {
     int? section,
+    String? count,
     VoidCallback? toggle,
     bool expanded = true,
-  }) => Align(
+  }) => InkWell(
     key: section == null ? null : sections.putIfAbsent(section, GlobalKey.new),
-    alignment: Alignment.centerLeft,
+    onTap: toggle,
     child: Padding(
-      padding: const EdgeInsets.only(top: 12, bottom: 4),
-      child: InkWell(
-        onTap: toggle,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 46),
-          child: Align(
-            widthFactor: 1,
-            heightFactor: 1,
-            child: Swash(
-              color: style.accent,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(child: Text(text, style: style.heading(21))),
-                  if (toggle != null)
-                    Icon(expanded ? Icons.expand_less : Icons.expand_more),
-                ],
-              ),
-            ),
-          ),
+      padding: const EdgeInsets.only(top: 8),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44),
+        child: Row(
+          children: [
+            Expanded(child: Text(text, style: style.heading(21))),
+            if (count != null)
+              Text(count, style: TextStyle(fontSize: 14, color: style.muted)),
+            if (toggle != null)
+              Icon(expanded ? Icons.expand_less : Icons.expand_more),
+          ],
         ),
       ),
     ),
   );
-  Widget group(Json group) => LayoutBuilder(
-    builder: (context, box) {
-      final width = box.maxWidth;
-      final two =
-          width >= 320 && MediaQuery.textScalerOf(context).scale(16) < 21;
+  Widget group(Json group, [int? groupIndex]) => LayoutBuilder(
+    builder: (ctx, box) {
+      final scale = MediaQuery.textScalerOf(ctx).scale(16);
+      final items = rows(group, 'items');
+      bool short(Json row) =>
+          box.maxWidth >= scale * 19 &&
+          (row['name'] ?? '').toString().length <= 4 &&
+          (row['raw'] as String).length <= 10;
+      Widget cell(Json row) {
+        final String raw = row['raw'];
+        final String? name = row['name'], amount = row['amount'];
+        String norm(String s) => s.replaceAll(RegExp(r'[\s\-：:]'), '');
+        if (name == null ||
+            amount == null ||
+            amount.isEmpty ||
+            norm(raw) != norm('$name$amount')) {
+          return Text(raw, style: const TextStyle(fontSize: 16, height: 1.45));
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              flex: 4,
+              child: Text(
+                name,
+                style: const TextStyle(fontSize: 16, height: 1.45),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              flex: 6,
+              child: Text(
+                amount,
+                style: const TextStyle(fontSize: 16, height: 1.45),
+              ),
+            ),
+          ],
+        );
+      }
+
+      final lines = <Widget>[];
+      for (int i = 0; i < items.length; i++) {
+        final entry = items[i];
+        final pair =
+            short(entry) && i + 1 < items.length && short(items[i + 1]);
+        lines.add(
+          Container(
+            key: groupIndex == null
+                ? null
+                : ingredientKeys.putIfAbsent(
+                    -1 - groupIndex * 100000 - i,
+                    GlobalKey.new,
+                  ),
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: style.rule.withValues(alpha: .26),
+                  width: .7,
+                ),
+              ),
+            ),
+            child: pair
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: cell(entry)),
+                      const SizedBox(width: 12),
+                      Expanded(child: cell(items[++i])),
+                    ],
+                  )
+                : cell(entry),
+          ),
+        );
+      }
       return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Text(group['title'], style: style.heading(18)),
+            padding: const EdgeInsets.only(top: 8, bottom: 3),
+            child: Text(group['title'], style: style.heading(17)),
           ),
-          Wrap(
-            runSpacing: 6,
-            children: [
-              for (final item in rows(group, 'items'))
-                SizedBox(
-                  width: two && (item['raw'] as String).length <= 13
-                      ? width / 2
-                      : width,
-                  child: Text(
-                    item['raw'],
-                    style: const TextStyle(fontSize: 16, height: 1.5),
-                  ),
-                ),
-            ],
-          ),
+          ...lines,
         ],
       );
     },
   );
 
-  Widget step(Json data, int number) => Container(
-    key: anchors.putIfAbsent(number, GlobalKey.new),
-    padding: const EdgeInsets.symmetric(vertical: 9),
+  Widget step(Json data, int number) {
+    final extra = supplementalAmounts(data);
+    return Container(
+      key: anchors.putIfAbsent(number, GlobalKey.new),
+      padding: const EdgeInsets.symmetric(vertical: 9),
 
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          alignment: Alignment.center,
-          constraints: const BoxConstraints(minWidth: 27, minHeight: 27),
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(color: style.ink),
-          ),
-          child: InkWell(
-            onTap: () => setState(
-              () => progress.bookmark = progress.bookmark == number
-                  ? null
-                  : number,
-            ),
-            child: Tooltip(
-              message: '标记第$number步',
-              child: progress.bookmark == number
-                  ? Swash(color: style.accent, child: Text('$number'))
-                  : Text('$number'),
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (data['title'] != null)
-                Text(data['title'], style: style.heading(19)),
-              if (rows(data, 'amounts').isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 5),
-                  child: Wrap(
-                    spacing: 10,
-                    runSpacing: 5,
-                    children: [
-                      for (final a in rows(data, 'amounts'))
-                        Text.rich(
-                          TextSpan(
-                            text: '${a["name"]} ',
-                            children: [TextSpan(text: a['amount'])],
-                          ),
-                          style: const TextStyle(fontSize: 16),
-                        ),
-                    ],
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Tooltip(
+            message: '标记第$number步',
+            child: InkWell(
+              onTap: () => setState(
+                () => progress.bookmark = progress.bookmark == number
+                    ? null
+                    : number,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(0, 0, 10, 12),
+                child: Container(
+                  alignment: Alignment.center,
+                  constraints: const BoxConstraints(
+                    minWidth: 29,
+                    minHeight: 29,
                   ),
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: style.ink),
+                    color: progress.bookmark == number ? style.accent : null,
+                  ),
+                  child: Text('$number'),
                 ),
-              if (data['text'] != '')
-                Text(
-                  data['text'],
-                  style: const TextStyle(fontSize: 16, height: 1.6),
-                ),
-            ],
+              ),
+            ),
           ),
-        ),
-      ],
-    ),
-  );
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (data['title'] != null)
+                  Text(data['title'], style: style.heading(19)),
+                if (extra.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Wrap(
+                      spacing: 10,
+                      runSpacing: 5,
+                      children: [
+                        for (final a in extra)
+                          Text.rich(
+                            TextSpan(
+                              text: '${a["name"]} ',
+                              children: [TextSpan(text: a['amount'])],
+                            ),
+                            style: const TextStyle(fontSize: 16),
+                          ),
+                      ],
+                    ),
+                  ),
+                if (data['text'] != '')
+                  Text(
+                    data['text'],
+                    style: const TextStyle(fontSize: 16, height: 1.6),
+                  ),
+              ],
+            ),
+          ),
+          if (progress.bookmark == number)
+            const Icon(Icons.bookmark_border, size: 20),
+        ],
+      ),
+    );
+  }
 
   String sourceName(Json source, int i) {
     final label = switch (source['provider']) {
@@ -300,7 +444,7 @@ class _RecipeViewState extends State<RecipeView> {
       'xiachufang' => '下厨房',
       _ => source['title'] ?? '查看原文',
     };
-    return '${i + 1} · $label';
+    return i == 0 ? label : '${i + 1} · $label';
   }
 
   Future<void> open(String url) async {
@@ -337,49 +481,53 @@ class _RecipeViewState extends State<RecipeView> {
               children: [
                 Row(
                   children: [
-                    Expanded(child: RecipeHeading(dish.name)),
-                    if (widget.loadPhoto != null &&
-                        (dish.cover != null || dish.cutout != null))
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          RecipeHeading(dish.name),
+                          if (widget.note?.isNotEmpty == true)
+                            Text(
+                              '本餐备注 · ${widget.note}',
+                              style: style.heading(17),
+                            ),
+                          if (data != null && rows(data, 'sources').isNotEmpty)
+                            Wrap(
+                              children: [
+                                for (final (i, s) in rows(
+                                  data,
+                                  'sources',
+                                ).indexed)
+                                  TextButton.icon(
+                                    onPressed: () => open(s['url']),
+                                    icon: const Icon(
+                                      Icons.open_in_new,
+                                      size: 16,
+                                    ),
+                                    label: Text(sourceName(s, i)),
+                                  ),
+                              ],
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (widget.loadPhoto != null)
                       DishPicture(
                         name: dish.name,
+                        ingredients: dish.ingredients,
                         cover: dish.cover,
                         cutout: dish.cutout,
                         fetch: widget.loadPhoto!,
+                        width: 96,
                       ),
                   ],
                 ),
-                if (widget.note?.isNotEmpty == true)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Text(
-                      '本餐备注 · ${widget.note}',
-                      style: style
-                          .heading(17)
-                          .copyWith(backgroundColor: style.marker),
-                    ),
-                  ),
-                if (dish.tags.isNotEmpty)
-                  Text(
-                    dish.tags.join(' · '),
-                    style: TextStyle(color: style.muted),
-                  ),
                 if (dish.summary != null)
                   Text(
                     dish.summary!,
                     style: TextStyle(color: style.muted, height: 1.55),
                   ),
-                if (data != null && rows(data, 'sources').isNotEmpty)
-                  Wrap(
-                    spacing: 6,
-                    children: [
-                      for (final (i, s) in rows(data, 'sources').indexed)
-                        TextButton.icon(
-                          onPressed: () => open(s['url']),
-                          icon: const Icon(Icons.open_in_new, size: 17),
-                          label: Text(sourceName(s, i)),
-                        ),
-                    ],
-                  ),
+                const PaperRule(),
                 if (!dish.hasSteps)
                   const Padding(
                     padding: EdgeInsets.only(top: 18),
@@ -392,17 +540,24 @@ class _RecipeViewState extends State<RecipeView> {
                     label(
                       '食材清单',
                       section: -1,
+                      count: '${ingredientCount(data)} 项',
                       expanded: progress.ingredients,
                       toggle: () => setState(
                         () => progress.ingredients = !progress.ingredients,
                       ),
                     ),
                   if (progress.ingredients)
-                    for (final g in rows(data, 'ingredient_groups')) group(g),
+                    for (final (index, g) in rows(
+                      data,
+                      'ingredient_groups',
+                    ).indexed)
+                      group(g, index),
                   if (rows(data, 'preparation').isNotEmpty)
                     label(
-                      '备菜',
+                      '准备工作',
                       section: -2,
+                      count:
+                          '${prepared.length}/${rows(data, "preparation").length}',
                       expanded: progress.preparation,
                       toggle: () => setState(
                         () => progress.preparation = !progress.preparation,
@@ -411,6 +566,10 @@ class _RecipeViewState extends State<RecipeView> {
                   if (progress.preparation)
                     for (final (i, s) in rows(data, 'preparation').indexed)
                       CheckboxListTile(
+                        key: ingredientKeys.putIfAbsent(
+                          -100000000 - i,
+                          GlobalKey.new,
+                        ),
                         value: prepared.contains(i),
                         controlAffinity: ListTileControlAffinity.leading,
                         contentPadding: EdgeInsets.zero,
@@ -432,7 +591,8 @@ class _RecipeViewState extends State<RecipeView> {
                           ),
                         ),
                       ),
-                  if (dish.hasSteps) label('做法'),
+                  if (dish.hasSteps)
+                    label('制作步骤', count: '${rows(data, "steps").length} 步'),
                   for (final (i, s) in rows(data, 'steps').indexed) ...[
                     if (i > 0) const PaperRule(),
                     step(s, i + 1),
@@ -443,15 +603,7 @@ class _RecipeViewState extends State<RecipeView> {
                       '· $tip',
                       style: const TextStyle(fontSize: 16, height: 1.7),
                     ),
-                  if (rows(data, 'sources').isNotEmpty)
-                    label('参考资料', section: -4),
-                  for (final source in rows(data, 'sources'))
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(source['title'] ?? source['url']),
-                      trailing: const Icon(Icons.open_in_new),
-                      onTap: () => open(source['url']),
-                    ),
+
                   for (final section in rows(data, 'extra_sections')) ...[
                     if (section['title'] != null) label(section['title']),
                     Text(section['markdown']),
@@ -464,37 +616,47 @@ class _RecipeViewState extends State<RecipeView> {
         if (data != null && dish.hasSteps)
           SafeArea(
             top: false,
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextButton(
-                    onPressed: () => lookup(data),
-                    child: const Text('食材用量'),
-                  ),
+            child: Container(
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(color: style.rule.withValues(alpha: .5)),
                 ),
-                Expanded(
-                  child: TextButton(
-                    onPressed: () => jump(progress.bookmark ?? 1),
-                    child: Text(
-                      progress.bookmark == null
-                          ? '制作步骤'
-                          : '第${progress.bookmark}步',
-                    ),
+              ),
+              child: Row(
+                children: [
+                  action(Icons.rice_bowl_outlined, '食材用量', () => lookup(data)),
+                  action(
+                    Icons.soup_kitchen_outlined,
+                    progress.bookmark == null
+                        ? '制作步骤'
+                        : '第${progress.bookmark}步',
+                    () => jump(progress.bookmark ?? 1),
                   ),
-                ),
-                Expanded(
-                  child: TextButton(
-                    onPressed: () => contents(data),
-                    child: const Text('目录'),
+                  action(
+                    Icons.format_list_bulleted,
+                    '目录',
+                    () => contents(data),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
       ],
     );
   }
 
+  Widget action(IconData icon, String title, VoidCallback tap) => Expanded(
+    child: TextButton(
+      onPressed: tap,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 22),
+          Text(title, textAlign: TextAlign.center),
+        ],
+      ),
+    ),
+  );
   final sections = <int, GlobalKey>{};
   void jump(int id) {
     final ctx = (id > 0 ? anchors[id] : sections[id])?.currentContext;
@@ -507,35 +669,61 @@ class _RecipeViewState extends State<RecipeView> {
   }
 
   void lookup(Json data) {
+    final n = ingredientCount(data);
     showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
-      builder: (ctx) => FractionallySizedBox(
-        heightFactor: .65,
-        child: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.all(18),
-            children: [
-              PaperTitle('食材用量 · ${widget.dish.name}'),
-              for (final g in rows(data, 'ingredient_groups')) group(g),
-              for (final (index, s) in rows(data, 'steps').indexed)
-                if (rows(s, 'amounts').isNotEmpty)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text('第${index + 1}步 · ${s["title"] ?? ""}'),
-                    subtitle: Text(
-                      rows(
-                        s,
-                        'amounts',
-                      ).map((e) => '${e["name"]} ${e["amount"]}').join('、'),
+      showDragHandle: false,
+      builder: (ctx) => MediaQuery(
+        data: MediaQuery.of(ctx)
+            .copyWith(textScaler: MediaQuery.textScalerOf(context)),
+        child: DraggableScrollableSheet(
+          expand: false,
+          minChildSize: .24,
+          maxChildSize: .9,
+          initialChildSize:
+              ((155 + rows(data, 'ingredient_groups').length * 35 + n * 24) /
+                      MediaQuery.sizeOf(ctx).height)
+                  .clamp(.32, .65),
+          builder: (ctx, controller) => SafeArea(
+            child: ListView(
+              controller: controller,
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+              children: [
+                Center(
+                  child: Container(height: 4, width: 38, color: style.rule),
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: PaperTitle('食材用量 · ${widget.dish.name}'),
+                      ),
                     ),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      jump(index + 1);
-                    },
-                  ),
-            ],
+                    const CloseButton(),
+                  ],
+                ),
+                for (final g in rows(data, 'ingredient_groups')) group(g),
+                for (final (index, s) in rows(data, 'steps').indexed)
+                  if (rows(s, 'amounts').isNotEmpty)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('第${index + 1}步 · ${s["title"] ?? ""}'),
+                      subtitle: Text(
+                        rows(
+                          s,
+                          'amounts',
+                        ).map((e) => '${e["name"]} ${e["amount"]}').join('、'),
+                      ),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        jump(index + 1);
+                      },
+                    ),
+              ],
+            ),
           ),
         ),
       ),
@@ -545,7 +733,8 @@ class _RecipeViewState extends State<RecipeView> {
   Future<void> contents(Json data) async {
     final entries = <int, String>{
       0: '菜谱顶部',
-      if (rows(data, 'ingredient_groups').isNotEmpty) -1: '食材清单',
+      if (rows(data, 'ingredient_groups').isNotEmpty)
+        -1: '食材清单 · ${ingredientCount(data)} 项',
       if (rows(data, 'preparation').isNotEmpty)
         -2: '准备工作 · ${prepared.length}/${rows(data, 'preparation').length}',
       for (final (i, s) in rows(data, 'steps').indexed)
@@ -556,29 +745,53 @@ class _RecipeViewState extends State<RecipeView> {
     final id = await showModalBottomSheet<int>(
       context: context,
       useSafeArea: true,
+      isScrollControlled: true,
       builder: (ctx) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            const ListTile(title: PaperTitle('菜谱目录')),
-            for (final e in entries.entries)
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * .78,
+          ),
+          child: ListView(
+            shrinkWrap: true,
+            children: [
               ListTile(
-                title: Text(
-                  e.value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                title: const Align(
+                  alignment: Alignment.centerLeft,
+                  child: PaperTitle('菜谱目录'),
                 ),
-                trailing: e.key == progress.bookmark
-                    ? const Icon(Icons.bookmark)
-                    : const Icon(Icons.chevron_right),
-                onTap: () => Navigator.pop(ctx, e.key),
+                subtitle: Text(widget.dish.name),
+                trailing: const CloseButton(),
               ),
-          ],
+              for (final e in entries.entries) ...[
+                if (e.key == 1)
+                  ListTile(
+                    title: Text('制作步骤', style: style.heading(18)),
+                    trailing: Text('${rows(data, 'steps').length} 步'),
+                  ),
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.only(
+                    left: e.key > 0 ? 32 : 16,
+                    right: 16,
+                  ),
+                  title: Text(
+                    e.value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: e.key == progress.bookmark
+                      ? const Icon(Icons.bookmark)
+                      : const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.pop(ctx, e.key),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
     if (!mounted || id == null) return;
-    if (id == 0) {
+    if (id == 0 || id == -4) {
       scroll.jumpTo(0);
       return;
     }

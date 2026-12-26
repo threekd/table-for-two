@@ -34,6 +34,26 @@ class ChangeTests(unittest.TestCase):
     def state(self):
         return m.read(self.base / "state.json")
 
+    def test_avatar_inventory(self):
+        for operation in ("blocked", "stop", "populate", "publish", "trial"):
+            self.enterContext(patch.object(u, operation, return_value=None))
+        self.enterContext(patch.object(m, "backup", return_value="checkpoint"))
+        before = dict(self.old, counts={"users": 2, "media": 6})
+        self.enterContext(patch.object(u, "point", return_value=(None, None, before)))
+        launch = self.enterContext(patch.object(u, "launch"))
+        for users, avatars in [(2, 0), (2, 1), (1, 0)]:
+            with self.subTest(users=users, avatars=avatars):
+                launch.return_value = {
+                    "schema": "007",
+                    "counts": {"users": users, "media": 6, "avatar_presets": avatars},
+                }
+                if (users, avatars) == (2, 0):
+                    u.change(self.base, self.old, self.new, "upgrade")
+                else:
+                    with self.assertRaisesRegex(ValueError, "Changed inventory"):
+                        u.change(self.base, self.old, self.new, "upgrade")
+                u.gate_path(self.old).unlink()
+
     def test_release_order(self):
         versions = ["0.2.0-rc.1", "0.2.0-rc.10", "0.2.0", "0.2.1", "0.10.0"]
         self.assertEqual(sorted(versions, key=u.version), versions)

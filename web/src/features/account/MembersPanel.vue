@@ -14,6 +14,7 @@ type Member = {
   nickname: string;
   username?: string;
   avatar?: { id: string } | null;
+  avatar_preset?: string | null;
   avatar_id?: string | null;
   is_admin?: boolean;
 };
@@ -263,7 +264,11 @@ onMounted(() => run(refresh));
     </h3>
     <div class="acct-list">
       <div v-for="m in people" :key="m.id" class="acct-item">
-        <Avatar :id="m.id" :photo="m.avatar?.id ?? m.avatar_id" />
+        <Avatar
+          :preset="m.avatar_preset"
+          :id="m.id"
+          :photo="m.avatar?.id ?? m.avatar_id"
+        />
         <div>
           <div class="acct-name">
             <strong>{{ m.nickname }}</strong><span
@@ -353,7 +358,11 @@ onMounted(() => run(refresh));
     >
     <template v-else-if="panel === '重置成员密码' && target">
       <div class="acct-identity">
-        <Avatar :id="target.id" :photo="target.avatar?.id" />
+        <Avatar
+          :preset="target.avatar_preset"
+          :id="target.id"
+          :photo="target.avatar?.id"
+        />
         <div>
           <strong>{{ target.nickname }}</strong><small
             >@{{ target.username }}</small

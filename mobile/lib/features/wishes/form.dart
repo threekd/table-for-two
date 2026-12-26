@@ -10,7 +10,16 @@ import '../meals/photos.dart';
 import 'wishes.dart';
 
 class WishForm extends StatefulWidget {
-  const WishForm(this.api, {super.key, this.initial = '', this.original});
+  const WishForm(this.api, {super.key, required Wish this.original})
+    : initial = '',
+      onCreated = null;
+  const WishForm.inline(
+    this.api, {
+    super.key,
+    required this.initial,
+    required ValueChanged<Wish> this.onCreated,
+  }) : original = null;
+  final ValueChanged<Wish>? onCreated;
   final Wishes api;
   final String initial;
   final Wish? original;
@@ -28,6 +37,7 @@ class _WishFormState extends State<WishForm> {
   String? warning;
   bool busy = false, dirty = false, unknown = false;
   Wish? newer;
+  bool expanded = false;
   @override
   void dispose() {
     title.dispose();
@@ -156,7 +166,19 @@ class _WishFormState extends State<WishForm> {
       final result = base == null
           ? await api.create(data)
           : await api.change(base!, data);
-      if (mounted) Navigator.pop(context, result);
+      if (!mounted) return;
+      if (widget.onCreated == null) {
+        Navigator.pop(context, result);
+      } else {
+        title.clear();
+        note.clear();
+        link.clear();
+        bytes = null;
+        image = null;
+        dirty = false;
+        expanded = false;
+        widget.onCreated!(result);
+      }
     } catch (e) {
       if (!mounted) return;
       if (sending &&
@@ -177,160 +199,185 @@ class _WishFormState extends State<WishForm> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !busy && !dirty,
-    onPopInvokedWithResult: (popped, _) async {
-      if (popped || busy) return;
-      if (await ask(
-            context,
-            '离开许愿？',
-            unknown ? '保存结果尚未确认，请先查看许愿池。' : '未保存的修改会丢失。',
-            '离开',
-          ) &&
-          context.mounted) {
-        Navigator.pop(context);
-      }
-    },
-    child: Scaffold(
-      appBar: AppBar(
-        centerTitle: true,
-        title: PaperTitle(base == null ? '许个愿' : '编辑愿望'),
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            if (busy && ModalRoute.isCurrentOf(context) == true)
-              const LinearProgressIndicator(),
-            if (warning != null) Text(warning!),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget build(BuildContext context) {
+    final inline = widget.onCreated != null;
+    final submit = FilledButton(
+      onPressed: busy || newer != null ? null : save,
+      child: Text(unknown ? '核对保存结果' : '保存愿望'),
+    );
+    final fields = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (busy && ModalRoute.isCurrentOf(context) == true)
+          const LinearProgressIndicator(),
+        if (newer != null) ...[
+          Text('最新版本\n${newer!.overview}'),
+          if (newer!.image != null)
+            PhotoStrip(widget.api.repo, [newer!.image!], width: 90),
+          Wrap(
+            children: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, newer),
+                child: const Text('采用最新版本'),
+              ),
+              TextButton(
+                onPressed: () => setState(() {
+                  base = newer;
+                  newer = null;
+                  warning = '请核对后再保存';
+                }),
+                child: const Text('保留我的草稿'),
+              ),
+            ],
+          ),
+          const Divider(),
+        ],
+        AbsorbPointer(
+          absorbing: busy || unknown || newer != null,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!inline) ...[const PaperRule(), const SizedBox(height: 18)],
+              TextField(
+                controller: title,
+                onChanged: edit,
+                maxLength: 100,
+                decoration: const InputDecoration(
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(16)),
+                  ),
+                  labelText: '想吃什么？',
+                  hintText: '菜名（必填）',
+                ),
+              ),
+              if (!inline || expanded) ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: note,
+                  onChanged: edit,
+                  minLines: 2,
+                  maxLines: 5,
+                  maxLength: 2000,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.all(Radius.circular(16)),
+                    ),
+                    labelText: '备注（可选）',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: link,
+                  onChanged: edit,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.all(Radius.circular(16)),
+                    ),
+                    labelText: '视频或原文链接（可选）',
+                  ),
+                ),
+                const SizedBox(height: 16),
+                if (bytes != null)
+                  Image.memory(
+                    bytes!,
+                    height: 160,
+                    cacheWidth: 600,
+                    errorBuilder: (_, _, _) => const Text('无法预览图片'),
+                  )
+                else if (image != null)
+                  PhotoStrip(widget.api.repo, [image!]),
+                Wrap(
                   children: [
-                    if (newer != null) ...[
-                      Text('最新版本\n${newer!.overview}'),
-                      if (newer!.image != null)
-                        PhotoStrip(widget.api.repo, [newer!.image!], width: 90),
-                      Wrap(
-                        children: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(context, newer),
-                            child: const Text('采用最新版本'),
-                          ),
-                          TextButton(
-                            onPressed: () => setState(() {
-                              base = newer;
-                              newer = null;
-                              warning = '请核对后再保存';
-                            }),
-                            child: const Text('保留我的草稿'),
-                          ),
-                        ],
+                    TextButton.icon(
+                      onPressed: () => pick(ImageSource.gallery),
+                      icon: const Icon(Icons.photo_outlined),
+                      label: const Text('从相册选'),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => pick(ImageSource.camera),
+                      icon: const Icon(Icons.camera_alt_outlined),
+                      label: const Text('拍照'),
+                    ),
+                    if (bytes != null || image != null)
+                      TextButton(
+                        onPressed: () => setState(() {
+                          image = null;
+                          bytes = null;
+                          dirty = true;
+                        }),
+                        child: const Text('移除图片'),
                       ),
-                      const Divider(),
-                    ],
-                    AbsorbPointer(
-                      absorbing: busy || unknown || newer != null,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const PaperRule(),
-                          const SizedBox(height: 18),
-                          TextField(
-                            controller: title,
-                            onChanged: edit,
-                            maxLength: 100,
-                            decoration: const InputDecoration(
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.all(
-                                  Radius.circular(16),
-                                ),
-                              ),
-                              labelText: '想吃什么？',
-                              hintText: '菜名（必填）',
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          TextField(
-                            controller: note,
-                            onChanged: edit,
-                            minLines: 2,
-                            maxLines: 5,
-                            maxLength: 2000,
-                            decoration: const InputDecoration(
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.all(
-                                  Radius.circular(16),
-                                ),
-                              ),
-                              labelText: '备注（可选）',
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          TextField(
-                            controller: link,
-                            onChanged: edit,
-                            keyboardType: TextInputType.url,
-                            decoration: const InputDecoration(
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.all(
-                                  Radius.circular(16),
-                                ),
-                              ),
-                              labelText: '视频或原文链接（可选）',
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          if (bytes != null)
-                            Image.memory(
-                              bytes!,
-                              height: 160,
-                              cacheWidth: 600,
-                              errorBuilder: (_, _, _) => const Text('无法预览图片'),
-                            )
-                          else if (image != null)
-                            PhotoStrip(widget.api.repo, [image!]),
-                          Wrap(
-                            children: [
-                              TextButton.icon(
-                                onPressed: () => pick(ImageSource.gallery),
-                                icon: const Icon(Icons.photo_outlined),
-                                label: const Text('从相册选'),
-                              ),
-                              TextButton.icon(
-                                onPressed: () => pick(ImageSource.camera),
-                                icon: const Icon(Icons.camera_alt_outlined),
-                                label: const Text('拍照'),
-                              ),
-                              if (bytes != null || image != null)
-                                TextButton(
-                                  onPressed: () => setState(() {
-                                    image = null;
-                                    bytes = null;
-                                    dirty = true;
-                                  }),
-                                  child: const Text('移除图片'),
-                                ),
-                            ],
-                          ),
-                        ],
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+
+        if (warning != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              warning!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        if (inline)
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              TextButton.icon(
+                onPressed: busy
+                    ? null
+                    : () => setState(() => expanded = !expanded),
+                icon: Icon(expanded ? Icons.expand_less : Icons.add, size: 18),
+                label: Text(expanded ? '收起补充信息' : '备注、链接和照片'),
+              ),
+              submit,
+            ],
+          ),
+      ],
+    );
+    return PopScope(
+      canPop: !busy && !dirty,
+      onPopInvokedWithResult: (popped, _) async {
+        if (popped || busy) return;
+        if (await ask(
+              context,
+              '离开许愿？',
+              unknown ? '保存结果尚未确认，请先查看许愿池。' : '未保存的修改会丢失。',
+              '离开',
+            ) &&
+            context.mounted) {
+          Navigator.pop(context);
+        }
+      },
+
+      child: inline
+          ? fields
+          : Scaffold(
+              appBar: AppBar(
+                centerTitle: true,
+                title: const PaperTitle('编辑愿望'),
+              ),
+              body: SafeArea(
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(18),
+                        child: fields,
                       ),
                     ),
+                    Padding(padding: const EdgeInsets.all(10), child: submit),
                   ],
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.all(10),
-              child: FilledButton(
-                onPressed: busy || newer != null ? null : save,
-                child: Text(unknown ? '核对保存结果' : '保存愿望'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
+    );
+  }
 }

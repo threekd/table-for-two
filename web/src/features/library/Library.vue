@@ -440,6 +440,7 @@ function saveInfo(fields: Settings) {
       >
         <Avatar
           :id="profile.member.id"
+          :preset="profile.member.avatar_preset"
           :photo="profile.member.avatar?.id"
         /><span
           >{{ profile.member.nickname

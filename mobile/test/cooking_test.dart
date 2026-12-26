@@ -71,7 +71,74 @@ Future<void> swipe(WidgetTester t, double x) async {
   await t.pumpAndSettle();
 }
 
+class IngredientSearch extends Kitchen {
+  @override
+  Json get dish => {
+    ...super.dish,
+    'name': '香椿炒蛋',
+    'main_ingredients': ['香椿', '鸡蛋'],
+  };
+}
+
 void main() {
+  testWidgets('ingredient match excludes seasoning-only hits', (t) async {
+    final api = IngredientSearch()..plans.clear();
+    await mount(t, api);
+    await tap(t, find.text('菜谱'));
+    await tap(t, find.byTooltip('搜索菜谱'));
+    await t.enterText(find.byType(TextField), '鸡蛋');
+    await t.pump(const Duration(milliseconds: 350));
+    await t.pumpAndSettle();
+    expect(find.text('香椿炒蛋'), findsOneWidget);
+    await t.enterText(find.byType(TextField), '生抽');
+    await t.pump(const Duration(milliseconds: 350));
+    await t.pumpAndSettle();
+    expect(find.text('香椿炒蛋'), findsNothing);
+    expect(find.text('没有找到相关菜谱'), findsOneWidget);
+    await tap(t, find.text('清空搜索'));
+    expect(find.text('输入菜名或主要食材'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets(
+    'search keeps meal context, returns to results and cancels to home',
+    (t) async {
+      final api = Kitchen();
+      await mount(t, api);
+      await tap(t, find.text('菜谱'));
+      await tap(t, find.byTooltip('搜索菜谱'));
+      expect(find.text('输入菜名或主要食材'), findsOneWidget);
+      await t.enterText(find.byType(TextField), '鸡蛋');
+      await t.pump(const Duration(milliseconds: 350));
+      await t.pumpAndSettle();
+      expect(find.text('本餐'), findsOneWidget);
+      await tap(t, find.text('本餐'));
+      expect(find.text('本餐备注 · 少盐'), findsOneWidget);
+      await tap(t, find.byType(BackButton));
+      expect(find.text('搜索结果'), findsOneWidget);
+      expect(
+        t.widget<TextField>(find.byType(TextField)).controller!.text,
+        '鸡蛋',
+      );
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(find.text('本餐菜谱'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets('a single meal has no picker and a mark is visible on return', (
+    t,
+  ) async {
+    final api = Kitchen()..plans.remove('2');
+    await mount(t, api);
+    await tap(t, find.text('菜谱'));
+    expect(find.byTooltip('切换本餐'), findsNothing);
+    await tap(t, find.text('洋葱炒鸡蛋').first);
+    await tap(t, find.byTooltip('标记第4步'));
+    await tap(t, find.byType(BackButton));
+    expect(find.text('第4步'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'another member adds soup while reading and a completed table leaves the cooking choice intact',
     (t) async {
@@ -99,6 +166,10 @@ void main() {
       await t.enterText(find.byType(TextField), '鸡蛋');
       await t.pump(const Duration(milliseconds: 350));
       await t.pumpAndSettle();
+      expect(find.text('汤'), findsNothing);
+      expect(find.text('搜索结果'), findsOneWidget);
+      expect(find.text('本餐菜谱'), findsNothing);
+      await tap(t, find.text('取消'));
       expect(find.text('汤'), findsOneWidget);
       await t.pumpWidget(const SizedBox());
     },
@@ -115,9 +186,11 @@ void main() {
       api.plans['1'] = meal('1', 'dinner');
       await t.drag(find.text('本餐菜谱'), const Offset(0, 350));
       await t.pumpAndSettle();
-      await tap(t, find.textContaining('去餐桌加菜'));
-      expect(find.text('去选菜'), findsOneWidget);
-      expect(find.text('查看菜谱'), findsNothing);
+      await tap(t, find.textContaining('去菜单加菜'));
+      expect(find.byTooltip('选择洋葱炒鸡蛋'), findsOneWidget);
+      await tap(t, find.byTooltip('选择洋葱炒鸡蛋'));
+      await tap(t, find.text('加入餐桌'));
+      expect(find.textContaining('加入晚餐'), findsOneWidget);
       await t.pumpWidget(const SizedBox());
     },
   );
@@ -222,13 +295,8 @@ void main() {
         expect(find.text('本餐备注 · 不加葱'), findsOneWidget);
       } else {
         await tap(t, find.text('菜谱'));
-        expect(
-          find.descendant(
-            of: find.byTooltip('切换本餐'),
-            matching: find.text('夜宵'),
-          ),
-          findsOneWidget,
-        );
+        expect(find.text('夜宵'), findsOneWidget);
+        expect(find.byTooltip('切换本餐'), findsNothing);
       }
       await t.pumpWidget(const SizedBox());
     });

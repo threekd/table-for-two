@@ -245,6 +245,7 @@ onMounted(() => {
                 <p>管理你的头像和家庭中的显示名称。</p>
               </div>
               <AvatarField
+                :preset="profile.member.avatar_preset"
                 :csrf="profile.csrf_token"
                 :id="profile.member.id"
                 v-model="photo"
@@ -285,6 +286,7 @@ onMounted(() => {
               <div class="acct-identity">
                 <Avatar
                   :id="profile.member.id"
+                  :preset="profile.member.avatar_preset"
                   :photo="profile.member.avatar?.id"
                 />
                 <div>

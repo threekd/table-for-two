@@ -1,8 +1,30 @@
+import 'package:timezone/data/latest_all.dart' as data;
+import 'package:timezone/timezone.dart' as tz;
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../account/account_api.dart';
 import '../menu/selection.dart';
+
+bool _ready = false;
+String suggestedKind(String? zone, {DateTime? instant}) {
+  if (zone == null) return 'dinner';
+  if (!_ready) {
+    data.initializeTimeZones();
+    _ready = true;
+  }
+  try {
+    final h = tz.TZDateTime.from(
+      instant ?? DateTime.now(),
+      tz.getLocation(zone),
+    ).hour;
+    if (h < 5 || h >= 21) return 'late_night';
+    if (h < 10) return 'breakfast';
+    return h < 15 ? 'lunch' : 'dinner';
+  } on tz.LocationNotFoundException {
+    return 'dinner';
+  }
+}
 
 const mealKinds = {
   'breakfast': '早餐',
@@ -143,6 +165,13 @@ class MealTable extends ChangeNotifier {
   final MealApi api;
   final Future<void> Function() expired;
   final draft = MenuDraft();
+  Meal? preferredToday(Iterable<Meal> active, String date) {
+    final choices = active.where((m) => m.active && m.date == date).toList();
+    if (choices.length < 2) return choices.firstOrNull;
+    final kind = suggestedKind(api.session.profile['household']?['timezone']);
+    return choices.where((m) => m.kind == kind).firstOrNull ?? choices.first;
+  }
+
   Meal? current, target;
   String? cookingId;
   Meal? cooking;
@@ -173,6 +202,7 @@ class MealTable extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _epoch++;
+    compactTitle.dispose();
     draft.dispose();
     super.dispose();
   }
@@ -183,6 +213,7 @@ class MealTable extends ChangeNotifier {
   }
 
   void _replace(Meal meal) {
+    _details[meal.id] = meal;
     if (current?.id == meal.id) current = meal;
     if (target?.id == meal.id) target = meal.active ? meal : null;
     if (meal.active && meal.id == cookingId) cooking = meal;
@@ -203,6 +234,7 @@ class MealTable extends ChangeNotifier {
   }
 
   void forget(String id) {
+    _details.remove(id);
     if (target?.id == id) target = null;
     if (current?.id == id) current = null;
     endCooking(id);
@@ -214,6 +246,44 @@ class MealTable extends ChangeNotifier {
     if (_disposed || saving) return;
     if (verify != null && !await verify!()) return;
     await refresh(select: select);
+  }
+
+  final compactTitle = ValueNotifier(false);
+  final Map<String, Meal> _details = {};
+  Meal? cachedDetail(Meal summary) {
+    final value = _details[summary.id];
+    return value?.rev == summary.rev ? value : null;
+  }
+
+  void selectToday() {
+    final next =
+        todayMeals.where((m) => m.active).firstOrNull ?? todayMeals.firstOrNull;
+    if (next != null) {
+      switchMeal(next);
+      return;
+    }
+    if (saving) return;
+    _epoch++;
+    loading = false;
+    current = null;
+    _appliedRevision = null;
+    notifyListeners();
+    refresh();
+  }
+
+  Future<void> switchMeal(Meal meal) async {
+    if (saving || current?.id == meal.id) return;
+    final detail = cachedDetail(meal);
+    if (detail != null) {
+      current = detail;
+      if (detail.active) {
+        cooking = detail;
+        cookingId = detail.id;
+        cookingNotice = null;
+      }
+      notifyListeners();
+    }
+    await refresh(select: meal.id);
   }
 
   String? _appliedRevision;
@@ -242,7 +312,7 @@ class MealTable extends ChangeNotifier {
     today = page.today;
     todayMeals = page.meals;
     earlier = prior.meals;
-    cooking = full(activeMeals.firstOrNull);
+    cooking = full(preferredToday(todayMeals, page.today));
     cookingId = cooking?.id;
     current = full(
       todayMeals.where((m) => m.active).firstOrNull ?? todayMeals.firstOrNull,
@@ -316,7 +386,7 @@ class MealTable extends ChangeNotifier {
       }
 
       if (epoch != _epoch) return;
-      final id =
+      var id =
           select ??
           current?.id ??
           page.meals.where((m) => m.active).firstOrNull?.id ??
@@ -329,6 +399,15 @@ class MealTable extends ChangeNotifier {
         } on AccountError catch (e) {
           if (e.status != 410) rethrow;
           notice = '原餐次已放弃，请重新选择';
+          if (epoch != _epoch) return;
+          if (page.meals.isNotEmpty && !page.meals.any((m) => m.id == id)) {
+            final fallback =
+                page.meals.where((m) => m.active).firstOrNull ??
+                page.meals.first;
+            detail = await read(fallback.id);
+            id = fallback.id;
+            notice = '原餐次已放弃，已切换至${detail.name}';
+          }
         }
       }
       if (epoch != _epoch) return;
@@ -342,7 +421,7 @@ class MealTable extends ChangeNotifier {
           : cookingId;
       final next =
           candidates.where((m) => m.id == preferred).firstOrNull ??
-          candidates.firstOrNull;
+          preferredToday(candidates, page.today);
       Meal? kitchen;
       if (next != null) {
         try {
@@ -370,6 +449,10 @@ class MealTable extends ChangeNotifier {
         }
         if (epoch != _epoch) return;
       }
+      _details.removeWhere(
+        (id, _) => ![...page.meals, ...old.meals].any((m) => m.id == id),
+      );
+      if (kitchen != null) _details[kitchen.id] = kitchen;
       _appliedRevision = snapshot?['revision'];
       today = page.today;
       todayMeals = page.meals;
@@ -407,7 +490,7 @@ class MealTable extends ChangeNotifier {
     } finally {
       if (epoch == _epoch) {
         loading = false;
-        if (!unchanged) notifyListeners();
+        if (!unchanged || current == null) notifyListeners();
       }
     }
   }

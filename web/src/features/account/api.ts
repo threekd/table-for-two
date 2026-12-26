@@ -5,6 +5,7 @@ export interface Profile {
     nickname: string;
     is_admin: boolean;
     rev: number;
+    avatar_preset?: string | null;
     avatar: { id: string } | null;
   };
   household: {

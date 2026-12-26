@@ -32,6 +32,12 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(engine)
         openedUpdate = intent.action == UpdateService.OPEN
         val messenger = engine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, "table_for_two/camera").setMethodCallHandler { call, result ->
+            if (call.method == "settings") {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                result.success(null)
+            } else result.notImplemented()
+        }
         MethodChannel(messenger, "table_for_two/reading").setMethodCallHandler { call, result ->
             if (call.method == "keepOn") {
                 val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON

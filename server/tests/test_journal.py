@@ -170,3 +170,37 @@ def test_separate_member_diaries(dinner):
         ]
         == "two"
     )
+
+
+def test_search_filters(dinner):
+    _, _, p = dinner
+    meal = p.post(OPEN, json=actual(1, 2)).json()
+    for index, topic in enumerate(["diary", "lesson"]):
+        data = {"rev": 2 + index, "topic": topic, "body": "辣椒" + topic}
+        if index:
+            data["item_id"] = meal["items"][0]["id"]
+        assert p.put("journal/1/writing", json=data).status_code == 200
+    create(p, items(1))
+    p.post("meals/2/complete", json=actual(1))
+
+    def find(**params):
+        return p.get("journal", params={"by_kind": "true", **params}).json()
+
+    result = find(
+        q="辣椒", content=["lesson", "diary"], dish_ids=["3", "1"], kinds=[meal["kind"]]
+    )
+    assert result["matched"] == 1 and result["total"] == 2
+    card = result["items"][0]
+    assert card["diaries"][0]["body"] == "辣椒diary"
+    assert card["dishes"][0]["writing"][0]["body"] == "辣椒lesson"
+    assert find(content="photos")["matched"] == find(q="%")["matched"] == 0
+    cursor = find(limit=1)["next_cursor"]
+    assert find(cursor=cursor)["items"][0]["meal_id"] == "1"
+    assert find(q="鸡蛋")["matched"] == 2
+    assert p.get("journal/stats/summary?dish_id=2").json()["total"] == 1
+    change = {"rev": 4, "actual_items": items(2)}
+    preview = p.post(PATH + "/corrections/preview", json=change).json()
+    change.update(impact_token=preview["impact_token"], confirmed=True)
+    assert p.post(PATH + "/corrections/commit", json=change).status_code == 200
+    assert find(q="辣椒lesson")["matched"] == find(content="lesson")["matched"] == 0
+    assert find(q="辣椒diary")["matched"] == 1

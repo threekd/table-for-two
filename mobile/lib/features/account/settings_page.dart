@@ -1,3 +1,9 @@
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,17 +13,24 @@ import '../recipes/appearance.dart';
 import '../recipes/recipes.dart';
 import 'account_api.dart';
 
+part 'profile.dart';
+part 'edit_profile.dart';
+part 'change_password.dart';
+part 'avatar_crop.dart';
+
 class AccountPortrait extends StatefulWidget {
   final Session session;
   final AccountApi api;
   final String? id;
   final double radius;
+  final Json? portrait;
   const AccountPortrait({
     super.key,
     required this.api,
     required this.session,
     required this.id,
     this.radius = 16,
+    this.portrait,
   });
   @override
   State<AccountPortrait> createState() => _PortraitState();
@@ -36,9 +49,9 @@ class _PortraitState extends State<AccountPortrait> {
   @override
   Widget build(BuildContext context) {
     final id = widget.id, radius = widget.radius;
-    if (id == null) {
-      return Icon(Icons.account_circle_outlined, size: radius * 2);
-    }
+    final user = widget.portrait ?? widget.session.profile['member'];
+    final fallback = _rice(user?['avatar_preset'], radius * 2, user?['id']);
+    if (id == null) return fallback;
     return CircleAvatar(
       radius: radius,
       child: FutureBuilder<Uint8List>(
@@ -55,13 +68,17 @@ class _PortraitState extends State<AccountPortrait> {
                   fit: BoxFit.cover,
                 ),
               )
-            : const Icon(Icons.person_outline),
+            : fallback,
       ),
     );
   }
 }
 
 class SettingsPage extends StatefulWidget {
+  final int draftCount;
+  final VoidCallback? reviewDraft;
+  final Future<void> Function(bool)? passwordFinished;
+  final bool familyOnly;
   final ReadingOptions? display;
   final ValueChanged<ReadingOptions>? onDisplayChanged;
   final Session session;
@@ -70,6 +87,10 @@ class SettingsPage extends StatefulWidget {
   final ValueChanged<Session> onUpdate;
   const SettingsPage({
     super.key,
+    this.draftCount = 0,
+    this.reviewDraft,
+    this.passwordFinished,
+    this.familyOnly = false,
     this.display,
     this.onDisplayChanged,
     required this.session,
@@ -106,6 +127,7 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.familyOnly) section = "家庭设置";
     fill();
   }
 
@@ -256,34 +278,6 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<bool> discard() async =>
       !dirty || await confirm('放弃未保存的修改？', '当前填写的内容还没有保存。', '放弃修改');
 
-  Future<void> signOut() async {
-    if (!await confirm('退出登录？', '未提交的选菜和未保存的修改会丢失，已保存的家庭记录不受影响。', '确认退出') ||
-        !mounted) {
-      return;
-    }
-    await run(() async {
-      await request('sessions/current', method: 'DELETE');
-      if (mounted) await widget.onExpired();
-    });
-  }
-
-  void appearance() {
-    showModalBottomSheet<void>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      clipBehavior: Clip.antiAlias,
-      builder: (_) => AppearanceSheet(
-        initial: display,
-        onChanged: (value) {
-          if (!mounted) return;
-          setState(() => display = value);
-          widget.onDisplayChanged!(value);
-        },
-      ),
-    );
-  }
-
   Future<void> select(String label) async {
     if (label == section || !await discard() || !mounted) return;
     setState(() {
@@ -388,6 +382,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.display != null) return _Profile(widget);
     final theme = RecipeStyle.theme(display.theme);
     final style = theme.extension<RecipeStyle>()!;
     return Theme(
@@ -402,7 +397,7 @@ class _SettingsPageState extends State<SettingsPage> {
         child: Scaffold(
           appBar: AppBar(
             centerTitle: true,
-            title: PaperTitle(widget.display == null ? '账号与设置' : '个人设置'),
+            title: PaperTitle(widget.familyOnly ? '餐桌管理' : '账号与设置'),
           ),
           body: SafeArea(
             child: AbsorbPointer(
@@ -423,8 +418,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     spacing: 8,
                     children: [
                       for (final t in [
-                        '个人资料',
-                        '修改密码',
+                        if (!widget.familyOnly) ...['个人资料', '修改密码'],
                         if (active.admin && widget.display == null) ...[
                           '家庭设置',
                           '家庭成员',
@@ -525,25 +519,6 @@ class _SettingsPageState extends State<SettingsPage> {
                       },
                       child: const Text('重新加载'),
                     ),
-                  if (section == '个人资料' && widget.onDisplayChanged != null) ...[
-                    const PaperRule(),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.palette_outlined),
-                      title: const Text('主题与阅读设置'),
-                      subtitle: Text(
-                        '${display.theme.label} · ${display.size.label}字号',
-                      ),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: appearance,
-                    ),
-                    const PaperRule(),
-                    const SizedBox(height: 20),
-                    OutlinedButton(
-                      onPressed: signOut,
-                      child: const Text('退出登录'),
-                    ),
-                  ],
                 ],
               ),
             ),

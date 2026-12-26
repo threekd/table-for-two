@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { picture } from "../editor/settings";
-defineProps<{ id: string; photo?: string | null }>();
+defineProps<{ id: string; preset?: string | null; photo?: string | null }>();
 </script>
 <template>
   <div
@@ -9,6 +9,11 @@ defineProps<{ id: string; photo?: string | null }>();
     aria-hidden="true"
   >
     <img v-if="photo" :src="picture(photo)" alt="" />
+    <img
+      v-else-if="preset && /^rice-(smile|shy|happy|sleepy)$/.test(preset)"
+      :src="'/' + preset + '.svg'"
+      alt=""
+    />
     <svg
       v-else
       viewBox="0 0 100 100"

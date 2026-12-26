@@ -203,8 +203,10 @@ void main() {
       final previous = t.widget<RecipeLibrary>(find.byType(RecipeLibrary));
       await tap(t, find.byTooltip('选择洋葱炒鸡蛋'));
       await tap(t, find.byTooltip('餐桌账号'));
-      await tap(t, find.text('服务器设置'));
+      await tap(t, find.text('个人设置'));
+      await t.ensureVisible(find.text('退出登录'));
       await tap(t, find.text('退出登录'));
+      await tap(t, find.text('仍然退出'));
       await t.enterText(find.byType(TextField).first, 'second');
       await t.enterText(find.byType(TextField).last, 'test');
       await tap(t, find.text('登录'));
@@ -254,10 +256,12 @@ void main() {
       t.view.resetViewInsets();
       await t.pumpAndSettle();
       expect(api.created, 1);
+      expect(find.text('许愿池'), findsOneWidget);
+      await back(t);
       await tap(t, find.byTooltip('餐桌账号'));
-      await tap(t, find.text('主题与阅读设置'));
+      await tap(t, find.text('主题与阅读'));
       await tap(t, find.text(theme == Appearance.journal ? '现代极简' : '便签手账'));
-      await tap(t, find.text('完成'));
+      await back(t);
       expect(find.text('洋葱'), findsOneWidget);
       expect(find.text('已选 1 道菜'), findsOneWidget);
       await tap(t, find.text('加入餐桌'));

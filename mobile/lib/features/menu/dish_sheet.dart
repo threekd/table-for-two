@@ -17,6 +17,7 @@ class DishSheet extends StatelessWidget {
     this.draft,
     this.existing,
     this.onSelection,
+    this.onHistory,
     this.failure,
     this.scroll,
   });
@@ -24,7 +25,7 @@ class DishSheet extends StatelessWidget {
   final Favorites favorites;
   final MenuDraft? draft;
   final Widget? existing;
-  final VoidCallback? onSelection;
+  final VoidCallback? onSelection, onHistory;
   final String? failure;
   final ScrollController? scroll;
 
@@ -151,10 +152,19 @@ class DishSheet extends StatelessWidget {
             Notice('$failure · 重试', () => Navigator.pop(context, true)),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const PenIcon('book', Icons.menu_book_outlined),
-            title: Text(dish.hasSteps ? '查看菜谱' : '菜谱待完善', style: s.heading(18)),
+            leading: onHistory == null
+                ? const PenIcon('book', Icons.menu_book_outlined)
+                : const PenIcon('journal', Icons.history),
+            title: Text(
+              onHistory != null
+                  ? '查看本菜食记'
+                  : dish.hasSteps
+                  ? '查看菜谱'
+                  : '菜谱待完善',
+              style: s.heading(18),
+            ),
             trailing: const PenIcon('right', Icons.chevron_right, size: 19),
-            onTap: () => Navigator.pop(context, true),
+            onTap: onHistory ?? () => Navigator.pop(context, true),
           ),
         ],
       ),

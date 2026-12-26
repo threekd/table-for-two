@@ -6,10 +6,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import case, func, or_, select
 
 from app.db.database import transaction
 from app.db.schema_001 import media, users
+from app.db.schema_002 import dishes
 from app.db.schema_004 import meal_items, meal_photos, meals, wishes
 from app.db.schema_006 import entries, pictures
 from app.modules.catalog.taxonomy import Id
@@ -56,10 +57,13 @@ class JournalCard(BaseModel):
     completed_at: str
     cover: Media | None
     dishes: list[JournalDish]
+    photo_count: int
+    diaries: list[Writing]
 
 
 class JournalPage(BaseModel):
     total: int
+    matched: int
     items: list[JournalCard]
     next_cursor: str | None
 
@@ -76,12 +80,78 @@ def completed():
     )
 
 
+def search(query, keyword, ids, kinds, content):
+    m, i, e = meals.c, meal_items.c, entries.c
+    actual = select(i.id).where(i.meal_id == m.id, i.is_actual == 1).correlate(meals)
+    visible = select(e.id).where(
+        e.meal_id == m.id, or_(e.item_id.is_(None), e.item_id.in_(actual))
+    )
+    if ids:
+        query = query.where(actual.where(i.dish_id.in_(ids)).exists())
+    if kinds:
+        query = query.where(m.kind.in_(kinds))
+    for flag in content:
+        if flag == "photos":
+            query = query.where(
+                or_(
+                    select(meal_photos.c.media_id)
+                    .where(meal_photos.c.meal_id == m.id)
+                    .exists(),
+                    select(pictures.c.id)
+                    .where(pictures.c.item_id.in_(actual))
+                    .exists(),
+                )
+            )
+        else:
+            query = query.where(visible.where(e.topic == flag).exists())
+    if keyword:
+
+        def matches(column):
+            return column.icontains(keyword, autoescape=True)
+
+        names = {
+            "早饭": "breakfast",
+            "早餐": "breakfast",
+            "午餐": "lunch",
+            "晚餐": "dinner",
+            "夜宵": "late_night",
+            "其他": "other",
+        }
+        query = query.where(
+            or_(
+                matches(m.name),
+                matches(m.note),
+                m.kind.in_([v for k, v in names.items() if keyword in k]),
+                actual.join(dishes, dishes.c.id == i.dish_id)
+                .where(
+                    or_(
+                        matches(i.dish_name_snapshot),
+                        matches(dishes.c.name),
+                        matches(i.note),
+                    )
+                )
+                .exists(),
+                visible.where(
+                    e.topic.in_(["diary", "lesson"]), matches(e.body)
+                ).exists(),
+            )
+        )
+    return query
+
+
 @router.get("")
 def journal(
     request: Request,
     start: Annotated[Day | None, Query(alias="from")] = None,
     to: Day | None = None,
     dish_id: Id | None = None,
+    dish_ids: Annotated[list[Id] | None, Query(max_length=100)] = None,
+    kinds: Annotated[list[Kind] | None, Query(max_length=5)] = None,
+    content: Annotated[
+        list[Literal["photos", "diary", "lesson"]] | None, Query(max_length=3)
+    ] = None,
+    q: Annotated[str, Query(max_length=100)] = "",
+    by_kind: bool = False,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
     cursor: str | None = None,
 ) -> JournalPage:
@@ -94,21 +164,22 @@ def journal(
             query = query.where(meals.c.meal_date >= start)
         if to:
             query = query.where(meals.c.meal_date <= to)
+        ids = [int(v) for v in (dish_ids or [])]
         if dish_id:
-            i = meal_items.c
-            query = query.where(
-                select(i.id)
-                .where(
-                    i.meal_id == meals.c.id,
-                    i.dish_id == int(dish_id),
-                    i.is_actual.is_(True),
-                )
-                .exists()
-            )
-        scope = digest(repr(("journal", user.id, start, to, dish_id)))[:16]
-        rows, next_cursor = paginate(
-            db, query, scope, meals.c.completed_at, limit, cursor
-        )
+            ids.append(int(dish_id))
+        query = search(query, q.strip(), ids, kinds, content or [])
+        scope = digest(
+            repr(("journal", user.id, start, to, ids, kinds, content, q, by_kind))
+        )[:16]
+        order = meals.c.completed_at
+        if by_kind:
+            # The sort key also participates in the cursor, including at day boundaries.
+            order = case(
+                {"breakfast": 1, "lunch": 2, "dinner": 3, "late_night": 4},
+                value=meals.c.kind,
+                else_=0,
+            ).label("meal_slot")
+        rows, next_cursor = paginate(db, query, scope, order, limit, cursor)
         items = contents(db, rows)
         p = meal_photos.c
         covers = {
@@ -119,11 +190,15 @@ def journal(
                 .where(p.meal_id.in_([r.id for r in rows]), p.position == 0)
             )
         }
-        texts, images = extras(db, user.id, [r.id for r in rows], dish_id)
-        from sqlalchemy import func
+        page_ids = [r.id for r in rows]
+        counts = Counter(db.scalars(select(p.meal_id).where(p.meal_id.in_(page_ids))))
+        diaries = defaultdict(list)
+        texts, images = extras(db, user.id, page_ids, "", diaries)
+        needle = q.strip().lower()
 
         return JournalPage(
             total=db.scalar(select(func.count()).select_from(completed().subquery())),
+            matched=db.scalar(select(func.count()).select_from(query.subquery())),
             next_cursor=next_cursor,
             items=[
                 JournalCard(
@@ -134,6 +209,8 @@ def journal(
                     name=r.name,
                     completed_at=iso(r.completed_at),
                     cover=covers.get(r.id),
+                    photo_count=counts[r.id],
+                    diaries=diaries[r.id],
                     dishes=[
                         JournalDish(
                             item_id=i.id,
@@ -142,7 +219,16 @@ def journal(
                             cover=i.cover,
                             cutout=i.cutout,
                             photos=images[i.id],
-                            writing=texts[i.id],
+                            writing=[
+                                w
+                                for w in texts[i.id]
+                                if i.dish_id == dish_id
+                                or (
+                                    needle
+                                    and w.topic == "lesson"
+                                    and needle in w.body.lower()
+                                )
+                            ],
                         )
                         for i in items[r.id]
                     ],
@@ -161,7 +247,7 @@ def journal_detail(request: Request, meal_id: Id) -> JournalDetail:
         return full(db, user.id, int(meal_id))
 
 
-def extras(db, user, ids, dish=None):
+def extras(db, user, ids, dish=None, diaries=None):
     notes = defaultdict(list)
     photos = defaultdict(list)
     actual = select(meal_items.c.id).where(
@@ -189,7 +275,12 @@ def extras(db, user, ids, dish=None):
             )
         for r in db.execute(query.order_by(entries.c.id)):
             key = str(r.item_id) if r.item_id else None
-            notes[key].append(
+            target = (
+                diaries[r.meal_id]
+                if diaries is not None and key is None
+                else notes[key]
+            )
+            target.append(
                 Writing(
                     item_id=key,
                     topic=r.topic,
@@ -350,14 +441,22 @@ def backfill(request: Request, data: Backfill) -> Meal:
 
 
 @router.get("/stats/summary")
-def summary(request: Request, period: Literal["all", "year", "month"] = "all") -> dict:
+def summary(
+    request: Request,
+    period: Literal["all", "year", "month"] = "all",
+    dish_id: Id | None = None,
+) -> dict:
     with transaction(request.app.state.engine) as db:
         check_session(request, db)
         current = today(db)
         prefix = current[: {"all": 0, "year": 4, "month": 7}[period]]
         days = [
             r.meal_date
-            for r in db.execute(completed().where(meals.c.meal_date.startswith(prefix)))
+            for r in db.execute(
+                search(
+                    completed(), "", [int(dish_id)] if dish_id else [], None, []
+                ).where(meals.c.meal_date.startswith(prefix))
+            )
         ]
         counts = Counter()
         names = {}

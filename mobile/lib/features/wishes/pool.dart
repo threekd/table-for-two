@@ -1,13 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../design/dish_picture.dart';
+import '../../design/feedback.dart';
 import '../../design/recipe_style.dart';
 import 'detail.dart';
 import 'form.dart';
 import 'wishes.dart';
 
 class WishPool extends StatefulWidget {
-  const WishPool(this.api, {super.key});
+  const WishPool(this.api, {super.key, this.initial = ''}) : archived = false;
+  const WishPool._archive(this.api) : archived = true, initial = '';
+  final String initial;
+  final bool archived;
   final Wishes api;
   @override
   State<WishPool> createState() => _WishPoolState();
@@ -16,7 +20,8 @@ class WishPool extends StatefulWidget {
 class _WishPoolState extends State<WishPool> with WidgetsBindingObserver {
   final records = <String, Wish>{};
   String? state, cursor, error;
-  bool archived = false, loading = false;
+  bool get archived => widget.archived;
+  bool loading = false;
   int version = 0;
   final scroll = ScrollController();
   @override
@@ -43,7 +48,7 @@ class _WishPoolState extends State<WishPool> with WidgetsBindingObserver {
 
   Future<void> load({bool more = false, bool reset = false}) async {
     final current = ++version;
-    if (reset && scroll.hasClients) scroll.jumpTo(0);
+
     setState(() {
       loading = true;
       error = null;
@@ -71,20 +76,30 @@ class _WishPoolState extends State<WishPool> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> open(Wish? wish) async {
-    if (wish == null) {
-      final created = await pushPage<Wish>(context, WishForm(widget.api));
-      if (!mounted) return;
-      if (created != null) {
-        archived = false;
-        state = null;
-        await load(reset: true);
-        return;
-      }
-    } else {
-      await pushPage<void>(context, WishDetail(widget.api, wish));
-    }
-    if (mounted) load();
+  void created(Wish wish) {
+    final previous = state == null ? Map.of(records) : <String, Wish>{};
+    state = null;
+    if (scroll.hasClients) scroll.jumpTo(0);
+    previous.remove(wish.id);
+    records
+      ..clear()
+      ..[wish.id] = wish
+      ..addAll(previous);
+    cursor = null;
+    feedbackNote(context, '已放入许愿池', face: 2);
+    load();
+  }
+
+  Future<void> archive() async {
+    FocusScope.of(context).unfocus();
+    await pushPage<void>(context, WishPool._archive(widget.api));
+    if (mounted) await load();
+  }
+
+  Future<void> open(Wish wish) async {
+    FocusScope.of(context).unfocus();
+    await pushPage<void>(context, WishDetail(widget.api, wish));
+    if (mounted) await load();
   }
 
   Future<void> shortcut(Wish wish) async {
@@ -102,114 +117,115 @@ class _WishPoolState extends State<WishPool> with WidgetsBindingObserver {
     return Scaffold(
       appBar: AppBar(
         centerTitle: true,
-        title: PaperTitle(archived ? '已归档' : '许愿池'),
+        title: PaperTitle(archived ? '已归档' : '许愿'),
+        leading: archived
+            ? IconButton(
+                tooltip: '返回当前愿望',
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () => Navigator.pop(context),
+              )
+            : null,
         actions: [
-          if (archived)
-            IconButton(
-              tooltip: '返回当前愿望',
-              icon: const Icon(Icons.unarchive_outlined),
-              onPressed: () {
-                archived = false;
-                state = null;
-                load(reset: true);
-              },
-            ),
-          if (!archived)
-            TextButton(onPressed: () => open(null), child: const Text('许个愿')),
           if (!archived)
             PopupMenuButton<bool>(
               tooltip: '愿望更多',
-              onSelected: (v) {
-                archived = v;
-                state = null;
-                load(reset: true);
-              },
+              onSelected: (_) => archive(),
               itemBuilder: (_) => [
-                PopupMenuItem(value: true, child: const Text('查看归档')),
+                const PopupMenuItem(value: true, child: Text('查看归档')),
               ],
             ),
         ],
       ),
       body: SafeArea(
-        child: Column(
-          children: [
-            const PaperRule(),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
-                spacing: 6,
+        child: Paper(
+          RefreshIndicator(
+            onRefresh: load,
+            child: SingleChildScrollView(
+              controller: scroll,
+              physics: const AlwaysScrollableScrollPhysics(),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final e in <String?, String>{
-                    null: '全部',
-                    ...states,
-                  }.entries)
-                    ChoiceChip(
-                      label: Text(e.value),
-                      shape: const StadiumBorder(),
-                      selectedColor: style.accent,
-                      showCheckmark: false,
-                      selected: state == e.key,
-                      onSelected: (_) {
-                        state = e.key;
-                        load(reset: true);
-                      },
+                  if (!archived) ...[
+                    WishForm.inline(
+                      widget.api,
+                      initial: widget.initial,
+                      onCreated: created,
+                    ),
+                    const SizedBox(height: 16),
+                    const PaperRule(),
+                    const SizedBox(height: 16),
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: PaperTitle('许愿池'),
+                    ),
+                  ],
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Row(
+                      spacing: 6,
+                      children: [
+                        for (final e in <String?, String>{
+                          null: '全部',
+                          ...states,
+                        }.entries)
+                          ChoiceChip(
+                            label: Text(e.value),
+                            shape: const StadiumBorder(),
+                            selectedColor: style.accent,
+                            showCheckmark: false,
+                            selected: state == e.key,
+                            onSelected: (_) {
+                              state = e.key;
+                              load(reset: true);
+                            },
+                          ),
+                      ],
+                    ),
+                  ),
+                  const PaperRule(),
+
+                  if (loading) const DelayedBar(),
+                  if (error != null)
+                    TextButton(onPressed: load, child: Text('$error · 重试')),
+                  if (!loading && error == null && records.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 24),
+                      child: Column(
+                        children: [
+                          const Scene(7, width: 155),
+                          const SizedBox(height: 12),
+                          Text(
+                            archived
+                                ? '还没有归档愿望'
+                                : state == null
+                                ? '想吃的下一道菜，先记在这里'
+                                : '没有这类愿望',
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
+                    ),
+                  for (final w in records.values)
+                    _WishNote(
+                      key: ValueKey(w.id),
+                      wish: w,
+                      api: widget.api,
+                      onOpen: () => open(w),
+                      onShortcut: () => shortcut(w),
+                    ),
+                  if (cursor != null)
+                    TextButton(
+                      onPressed: loading ? null : () => load(more: true),
+                      child: const Text('加载更多'),
                     ),
                 ],
               ),
             ),
-            const PaperRule(),
-            if (loading) const LinearProgressIndicator(),
-            if (error != null)
-              TextButton(onPressed: load, child: Text('$error · 重试')),
-            Expanded(
-              child: RefreshIndicator(
-                onRefresh: load,
-                child: ListView(
-                  controller: scroll,
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    if (!loading && error == null && records.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 64),
-                        child: Column(
-                          children: [
-                            const Scene(7),
-                            const SizedBox(height: 16),
-                            Text(
-                              archived
-                                  ? '还没有归档愿望'
-                                  : state == null
-                                  ? '想吃的下一道菜，先记在这里'
-                                  : '没有这类愿望',
-                            ),
-                            if (!archived && state == null)
-                              TextButton(
-                                onPressed: () => open(null),
-                                child: const Text('写下第一个愿望'),
-                              ),
-                          ],
-                        ),
-                      ),
-                    for (final w in records.values)
-                      _WishNote(
-                        key: ValueKey(w.id),
-                        wish: w,
-                        api: widget.api,
-                        onOpen: () => open(w),
-                        onShortcut: () => shortcut(w),
-                      ),
-                    if (cursor != null)
-                      TextButton(
-                        onPressed: loading ? null : () => load(more: true),
-                        child: const Text('加载更多'),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

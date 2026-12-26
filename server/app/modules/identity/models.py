@@ -68,11 +68,15 @@ class Redeem(Register, Invite):
     pass
 
 
+Preset = Literal["rice-smile", "rice-shy", "rice-happy", "rice-sleepy"]
+
+
 class Member(BaseModel):
     id: str
     username: str
     nickname: str
     is_admin: bool
+    avatar_preset: Preset | None = None
     avatar: Media | None = None
     rev: int
 

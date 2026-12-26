@@ -10,7 +10,7 @@ List<Json> rows(Json content, String field) =>
 
 class Dish {
   final String id, name;
-  final bool hasSteps;
+  final bool hasSteps, listed;
   final bool? favorite;
   final List<String> ingredients;
   final Json? content;
@@ -34,6 +34,7 @@ class Dish {
       name = data['name'],
       rev = data['rev'],
       hasSteps = data['has_steps'],
+      listed = data['is_listed'] != false,
       ingredients = (data['main_ingredients'] as List).cast<String>(),
       content = data['recipe']?['content'],
       source = data['recipe']?['markdown'];

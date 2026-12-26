@@ -11,8 +11,13 @@ class JournalCard {
       date = data['meal_date'],
       name = data['name'] ?? mealKinds[data['kind']]!,
       cover = data['cover']?['id'],
+      kind = data['kind'] ?? 'other',
+      count = data['photo_count'] ?? 0,
+      diaries = List<Json>.from(data['diaries'] ?? []),
       dishes = rows(data, 'dishes');
-  final String id, date, name;
+  final String id, date, name, kind;
+  final int count;
+  final List<Json> diaries;
   final String? cover;
   final List<Json> dishes;
 }
@@ -28,11 +33,13 @@ class Journal {
     String? end,
     String? dish,
     String? cursor,
+    Map<String, dynamic> filters = const {},
     void Function(Json)? onPage,
   }) async {
     final path = Uri(
       path: 'journal',
       queryParameters: {
+        ...filters,
         'from': ?start,
         'to': ?end,
         'dish_id': ?dish,
@@ -43,15 +50,19 @@ class Journal {
     onPage?.call(result);
     return (
       items: rows(result, 'items').map(JournalCard.new).toList(),
-      total: result["total"] as int?,
+      total: (result['matched'] ?? result['total']) as int?,
       cursor: result['next_cursor'] as String?,
     );
   }
 
   Future<Memory> memory(String id) async =>
       Memory(await table.api.request('journal/$id'));
-  Future<Json> stats(String period) =>
-      table.api.request('journal/stats/summary?period=$period');
+  Future<Json> stats(String period, [String? dish]) => table.api.request(
+    Uri(
+      path: 'journal/stats/summary',
+      queryParameters: {'period': period, 'dish_id': ?dish},
+    ).toString(),
+  );
   Future<Memory> saveMemory(Meal meal, String path, Json data) async => Memory(
     await table.api.request(
       'journal/${meal.id}/$path',
@@ -92,51 +103,216 @@ class Journal {
   }
 }
 
+Widget photoBadge(String label) => Container(
+  decoration: BoxDecoration(
+    color: Colors.black54,
+    borderRadius: BorderRadius.circular(12),
+  ),
+  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+  child: Text(label, style: const TextStyle(color: Colors.white)),
+);
+
+class Snapshot extends StatefulWidget {
+  const Snapshot(this.repo, this.id, {super.key, this.full = false});
+  final RecipeRepository repo;
+  final String id;
+  final bool full;
+  @override
+  State<Snapshot> createState() => _SnapshotState();
+}
+
+class _SnapshotState extends State<Snapshot> {
+  late var data = widget.repo.image(widget.id, original: widget.full);
+  @override
+  void didUpdateWidget(Snapshot old) {
+    super.didUpdateWidget(old);
+    if (old.id != widget.id ||
+        old.repo != widget.repo ||
+        old.full != widget.full) {
+      data = widget.repo.image(widget.id, original: widget.full);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: data,
+    builder: (ctx, snap) {
+      Widget retry() => Center(
+        child: IconButton.filledTonal(
+          tooltip: widget.full ? '重试原图' : '重试缩略图',
+          onPressed: () => setState(
+            () => data = widget.repo.image(widget.id, original: widget.full),
+          ),
+          icon: const Icon(Icons.refresh),
+        ),
+      );
+      if (snap.hasError) return retry();
+      if (widget.full && snap.connectionState != ConnectionState.done) {
+        return Center(
+          child: AspectRatio(
+            aspectRatio: 4 / 3,
+            child: Snapshot(widget.repo, widget.id),
+          ),
+        );
+      }
+      if (snap.connectionState != ConnectionState.done) {
+        return widget.full
+            ? const SizedBox.expand()
+            : const ColoredBox(color: Color(0xfff3e6df));
+      }
+      return Image.memory(
+        snap.data!,
+        fit: widget.full ? BoxFit.contain : BoxFit.cover,
+        cacheWidth: widget.full ? 2400 : null,
+        errorBuilder: (_, _, _) => retry(),
+      );
+    },
+  );
+}
+
 Future<void> showOriginal(
   BuildContext context,
   RecipeRepository repo,
-  String id,
-) {
-  final data = repo.image(id, original: true);
-  return showDialog<void>(
-    context: context,
-    builder: (ctx) => Dialog.fullscreen(
-      backgroundColor: Colors.black,
-      child: SafeArea(
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: FutureBuilder(
-                future: data,
-                builder: (_, snap) {
-                  if (snap.hasError) {
-                    return const Center(
-                      child: Text(
-                        '无法加载原图，请关闭后重试',
-                        style: TextStyle(color: Colors.white),
-                      ),
-                    );
-                  }
-                  if (!snap.hasData) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-                  return InteractiveViewer(
-                    maxScale: 5,
-                    child: Image.memory(snap.data!, fit: BoxFit.contain),
-                  );
-                },
-              ),
-            ),
-            Align(
-              alignment: Alignment.topRight,
-              child: IconButton(
-                onPressed: () => Navigator.pop(ctx),
-                tooltip: '关闭原图',
-                icon: const Icon(Icons.close, color: Colors.white),
-              ),
-            ),
-          ],
+  String id, {
+  List<String>? gallery,
+}) => showDialog<void>(
+  context: context,
+  builder: (_) => _Gallery(repo, gallery ?? [id], id, full: true),
+);
+
+class Album extends StatelessWidget {
+  const Album(this.repo, this.ids, {super.key});
+  final RecipeRepository repo;
+  final List<String> ids;
+  @override
+  Widget build(BuildContext context) => AspectRatio(
+    aspectRatio: 4 / 3,
+    child: _Gallery(repo, ids, ids.first, key: ValueKey(ids.join(','))),
+  );
+}
+
+class _Gallery extends StatefulWidget {
+  const _Gallery(
+    this.repo,
+    this.ids,
+    this.initial, {
+    super.key,
+    this.full = false,
+  });
+  final RecipeRepository repo;
+  final List<String> ids;
+  final String initial;
+  final bool full;
+  @override
+  State<_Gallery> createState() => _GalleryState();
+}
+
+class _GalleryState extends State<_Gallery> {
+  late int index = widget.ids.indexOf(widget.initial);
+  late final controller = PageController(initialPage: index);
+  bool zoomed = false;
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final full = widget.full;
+    final stack = Stack(
+      fit: StackFit.expand,
+      children: [
+        PageView.builder(
+          controller: controller,
+          physics: zoomed ? const NeverScrollableScrollPhysics() : null,
+          itemCount: widget.ids.length,
+          onPageChanged: (i) => setState(() => index = i),
+          itemBuilder: (_, i) {
+            final id = widget.ids[i];
+            if (!full) {
+              return InkWell(
+                onTap: () =>
+                    showOriginal(context, widget.repo, id, gallery: widget.ids),
+                child: Snapshot(widget.repo, id),
+              );
+            }
+            return _Zoom(widget.repo, id, (v) {
+              if (i == index && mounted) setState(() => zoomed = v);
+            });
+          },
         ),
+        if (full)
+          Align(
+            alignment: Alignment.topRight,
+            child: IconButton(
+              onPressed: () => Navigator.pop(context),
+              tooltip: '关闭原图',
+              icon: const Icon(Icons.close, color: Colors.white),
+            ),
+          ),
+        if (widget.ids.length > 1)
+          Positioned(
+            right: 8,
+            bottom: 8,
+            child: IgnorePointer(
+              child: photoBadge('${index + 1} / ${widget.ids.length}'),
+            ),
+          ),
+      ],
+    );
+    return full
+        ? Dialog.fullscreen(
+            backgroundColor: Colors.black,
+            child: SafeArea(child: stack),
+          )
+        : stack;
+  }
+}
+
+class _Zoom extends StatefulWidget {
+  const _Zoom(this.repo, this.id, this.changed);
+  final RecipeRepository repo;
+  final String id;
+  final ValueChanged<bool> changed;
+  @override
+  State<_Zoom> createState() => _ZoomState();
+}
+
+class _ZoomState extends State<_Zoom> {
+  final transform = TransformationController();
+  bool get enlarged => transform.value.getMaxScaleOnAxis() > 1.01;
+  @override
+  void dispose() {
+    transform.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onVerticalDragEnd: enlarged
+        ? null
+        : (d) {
+            if ((d.primaryVelocity ?? 0) > 300) Navigator.maybePop(context);
+          },
+    onDoubleTapDown: (d) {
+      final p = d.localPosition;
+      transform.value = enlarged
+          ? Matrix4.identity()
+          : (Matrix4.identity()
+              ..translateByDouble(-p.dx, -p.dy, 0, 1)
+              ..scaleByDouble(2, 2, 1, 1));
+      widget.changed(enlarged);
+    },
+    onDoubleTap: () {},
+    child: InteractiveViewer(
+      transformationController: transform,
+      panEnabled: enlarged,
+      maxScale: 5,
+      onInteractionEnd: (_) => widget.changed(enlarged),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [Snapshot(widget.repo, widget.id, full: true)],
       ),
     ),
   );
@@ -180,8 +356,23 @@ Future<Dish?> chooseDish(
   ),
 );
 
+Future<List<Dish>?> chooseDishes(
+  BuildContext context,
+  Journal api,
+  Set<String> exclude,
+) => Navigator.push<List<Dish>>(
+  context,
+  MaterialPageRoute(
+    builder: (_) => Theme(
+      data: Theme.of(context),
+      child: _DishChoice(api, exclude, multi: true),
+    ),
+  ),
+);
+
 class _DishChoice extends StatefulWidget {
-  const _DishChoice(this.journal, this.exclude);
+  final bool multi;
+  const _DishChoice(this.journal, this.exclude, {this.multi = false});
   final Journal journal;
   final Set<String> exclude;
   @override
@@ -189,6 +380,7 @@ class _DishChoice extends StatefulWidget {
 }
 
 class _DishChoiceState extends State<_DishChoice> {
+  final chosen = <String, Dish>{};
   List<Dish> dishes = [];
   String query = '';
   String? cursor, error;
@@ -228,6 +420,19 @@ class _DishChoiceState extends State<_DishChoice> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('选择菜品')),
+    bottomNavigationBar: widget.multi
+        ? SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: FilledButton(
+                onPressed: chosen.isEmpty
+                    ? null
+                    : () => Navigator.pop(context, chosen.values.toList()),
+                child: Text('添加所选（${chosen.length}）'),
+              ),
+            ),
+          )
+        : null,
     body: SafeArea(
       child: Column(
         children: [
@@ -258,7 +463,22 @@ class _DishChoiceState extends State<_DishChoice> {
                       width: 54,
                     ),
                     title: Text(d.name),
-                    onTap: () => Navigator.pop(context, d),
+                    trailing: widget.multi
+                        ? Icon(
+                            chosen.containsKey(d.id)
+                                ? Icons.check_circle
+                                : Icons.circle_outlined,
+                          )
+                        : null,
+                    onTap: () {
+                      if (!widget.multi) {
+                        Navigator.pop(context, d);
+                        return;
+                      }
+                      setState(() {
+                        if (chosen.remove(d.id) == null) chosen[d.id] = d;
+                      });
+                    },
                   ),
                 if (error != null || cursor != null)
                   TextButton(

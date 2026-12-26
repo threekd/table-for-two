@@ -2,6 +2,12 @@
 
 Android 0.3.1+23 同时包含 [M01 手账主题](app-m01-r6.md)。沿用现有 API 和家庭数据。发布渠道为 Android stable。
 
+## 0.3.7+29 菜单入口调整
+
+- [菜品简介](menu-wish-review/dish.png)在支持食记的家庭中显示「查看本菜食记」，复用食记单菜的[历次制作记录](menu-wish-review/history.png)。按菜品 ID 查询，点击记录可进入[整餐食记](menu-wish-review/history-detail.png)。返回后保留当前简介和选菜状态。[没有记录时](menu-wish-review/empty.png)显示菜名与提示。旧服务器没有食记功能时保留菜谱入口。
+- [许愿页](menu-wish-review/final-wish.png)将许愿表单与愿望列表合并。[保存后](menu-wish-review/saved.png)停在本页，恢复全部筛选。[归档](menu-wish-review/archived.png)在更多菜单中查看。[侧边抽屉](menu-wish-review/drawer3.png)不再列出许愿池。
+- 两轮 Android 真机检查使用 `mobile/tool/wish_trial.dart` 离线样例。验证草稿、筛选、归档、保存、新旧页面返回和选菜保留。静态分析通过，91 项 Flutter 测试通过。验收包已卸载。
+
 ## 真机截图
 
 独立验收包使用离线示例，不读取家庭数据。截图按比例缩小，未在正式餐桌提交。

@@ -5,7 +5,12 @@ import Avatar from "./MemberAvatar.vue";
 import PhotoEditor from "../editor/images/PhotoEditor.vue";
 import { readPhoto, type Source, type Slot } from "../editor/images/image";
 import { uploadPhoto } from "./api";
-const props = defineProps<{ id: string; csrf: string; blocked: boolean }>();
+const props = defineProps<{
+  id: string;
+  preset?: string | null;
+  csrf: string;
+  blocked: boolean;
+}>();
 const emit = defineEmits<{
   busy: [boolean];
   error: [string];
@@ -84,7 +89,7 @@ onBeforeUnmount(() => {
     @dragleave="hover = false"
     @drop.prevent="read($event.dataTransfer?.files[0])"
   >
-    <Avatar :id="id" :photo="photo" />
+    <Avatar :preset="preset" :id="id" :photo="photo" />
     <div>
       <input
         ref="file"

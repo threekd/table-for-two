@@ -131,19 +131,22 @@ void main() {
         await t.pumpAndSettle();
       }
 
+      await tap('昵称');
       await t.enterText(find.byType(TextField).first, '修改中');
       await t.pumpAndSettle();
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
-      await tap('取消');
+      await tap('继续编辑');
       expect(find.text('修改中'), findsOneWidget);
-      await tap('修改密码');
-      await tap('取消');
-      await tap('主题与阅读设置');
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      await tap('放弃修改');
+      await tap('菜谱字号');
       await tap('大号');
-      await tap('完成');
+      await t.pageBack();
+      await t.pumpAndSettle();
       expect(options.size, PrintSize.large);
-      expect(find.text('修改中'), findsOneWidget);
+      expect(find.text('修改中'), findsNothing);
       await tap('退出登录');
       await tap('取消');
       expect(signedOut, isFalse);

@@ -1732,6 +1732,13 @@
               }
             ]
           },
+          "diaries": {
+            "items": {
+              "$ref": "#/components/schemas/Writing"
+            },
+            "title": "Diaries",
+            "type": "array"
+          },
           "dishes": {
             "items": {
               "$ref": "#/components/schemas/JournalDish"
@@ -1770,6 +1777,10 @@
             ],
             "title": "Name"
           },
+          "photo_count": {
+            "title": "Photo Count",
+            "type": "integer"
+          },
           "rev": {
             "title": "Rev",
             "type": "integer"
@@ -1783,7 +1794,9 @@
           "name",
           "completed_at",
           "cover",
-          "dishes"
+          "dishes",
+          "photo_count",
+          "diaries"
         ],
         "title": "JournalCard",
         "type": "object"
@@ -1889,6 +1902,10 @@
             "title": "Items",
             "type": "array"
           },
+          "matched": {
+            "title": "Matched",
+            "type": "integer"
+          },
           "next_cursor": {
             "anyOf": [
               {
@@ -1907,6 +1924,7 @@
         },
         "required": [
           "total",
+          "matched",
           "items",
           "next_cursor"
         ],
@@ -2556,6 +2574,23 @@
               }
             ]
           },
+          "avatar_preset": {
+            "anyOf": [
+              {
+                "enum": [
+                  "rice-smile",
+                  "rice-shy",
+                  "rice-happy",
+                  "rice-sleepy"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Preset"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -2751,6 +2786,23 @@
             ],
             "title": "Avatar Id"
           },
+          "avatar_preset": {
+            "anyOf": [
+              {
+                "enum": [
+                  "rice-smile",
+                  "rice-shy",
+                  "rice-happy",
+                  "rice-sleepy"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Preset"
+          },
           "nickname": {
             "anyOf": [
               {
@@ -2898,6 +2950,23 @@
               }
             ],
             "title": "Avatar Id"
+          },
+          "avatar_preset": {
+            "anyOf": [
+              {
+                "enum": [
+                  "rice-smile",
+                  "rice-shy",
+                  "rice-happy",
+                  "rice-sleepy"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Preset"
           },
           "id": {
             "title": "Id",
@@ -5959,6 +6028,100 @@
           },
           {
             "in": "query",
+            "name": "dish_ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "pattern": "^[1-9][0-9]{0,17}$",
+                    "type": "string"
+                  },
+                  "maxItems": 100,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dish Ids"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kinds",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "breakfast",
+                      "lunch",
+                      "dinner",
+                      "late_night",
+                      "other"
+                    ],
+                    "type": "string"
+                  },
+                  "maxItems": 5,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kinds"
+            }
+          },
+          {
+            "in": "query",
+            "name": "content",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "photos",
+                      "diary",
+                      "lesson"
+                    ],
+                    "type": "string"
+                  },
+                  "maxItems": 3,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Content"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 100,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "by_kind",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "By Kind",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -6066,6 +6229,23 @@
               ],
               "title": "Period",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dish_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{0,17}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dish Id"
             }
           }
         ],

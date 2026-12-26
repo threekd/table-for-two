@@ -2,10 +2,11 @@ from secrets import compare_digest
 from uuid import uuid4
 
 from fastapi import APIRouter, Request, Response
-from sqlalchemy import select, update
+from sqlalchemy import inspect, select, update
 
 from app.db.database import transaction
 from app.db.schema_001 import grants, household, media, sessions, users
+from app.db.schema_007 import presets
 
 from ..media.models import info
 from .models import (
@@ -52,6 +53,11 @@ def member(db, user):
         nickname=user.nickname,
         is_admin=bool(user.is_admin),
         rev=user.rev,
+        avatar_preset=db.scalar(
+            select(presets.c.preset).where(presets.c.user_id == user.id)
+        )
+        if inspect(db.connection()).has_table("avatar_presets")
+        else None,
         avatar=info(image) if image else None,
     )
 

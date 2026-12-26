@@ -186,7 +186,10 @@ class AccountApi {
       if (session != null && method != 'GET') {
         final cache = cacheFor(session);
         if (cache != null) {
-          if (path.startsWith('meals') || path.startsWith('journal')) {
+          if (path == 'me') {
+            await cache.invalidate('journal');
+            await cache.invalidate('household/members');
+          } else if (path.startsWith('meals') || path.startsWith('journal')) {
             await cache.invalidate('overview');
             await cache.invalidate('journal');
           } else if (path.endsWith('/favorite') &&
@@ -300,6 +303,8 @@ class AccountApi {
         ? values.whereType<String>().where(known.contains).toSet()
         : {};
   }
+
+  Future<void> storeProfile(Session session) => _storeSession(session);
 
   Future<void> _storeSession(Session session) => storage.write(
     key: storageKey,

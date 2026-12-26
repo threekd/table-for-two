@@ -1,3 +1,4 @@
+import 'package:table_for_two/features/meals/meal_fields.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:table_for_two/features/account/account_api.dart';
@@ -109,6 +110,9 @@ class Plans extends MenuApi {
         row['items'] = [
           {...row['items'][0] as Json, ...data['edit'][0] as Json},
         ];
+        row['item_count'] = (row['items'] as List)
+            .where((e) => e['is_skipped'] != true)
+            .length;
       }
       if (data['add'] != null) {
         row['items'] = [egg(data['add'][0]['note'] ?? '')];
@@ -144,6 +148,56 @@ Future<void> tap(WidgetTester tester, Finder f) async {
 }
 
 void main() {
+  test('meal suggestion follows the household clock', () {
+    final time = DateTime.utc(2026, 1, 1, 4);
+    expect(suggestedKind('Asia/Shanghai', instant: time), 'lunch');
+    expect(suggestedKind('UTC', instant: time), 'late_night');
+  });
+  testWidgets('previewing another meal does not change the destination', (
+    t,
+  ) async {
+    final api = Plans();
+    api.plans['1'] = meal('1', 'dinner', items: [egg('原备注')]);
+    api.plans['2'] = meal(
+      '2',
+      'lunch',
+      items: [
+        {...egg('预览午餐'), 'dish_id': '2', 'name': '小炒茄子'},
+      ],
+    );
+    await mount(t, api);
+    await tap(t, find.byTooltip('选择洋葱炒鸡蛋'));
+    await tap(t, find.text('加入餐桌'));
+    await tap(t, find.byTooltip('选中晚餐'));
+    expect(find.text('查看餐桌'), findsOneWidget);
+    expect(find.text('预览午餐'), findsNothing);
+    await tap(t, find.text('已有 1 道').first);
+    expect(find.text('预览午餐'), findsOneWidget);
+    expect(find.text('查看餐桌'), findsOneWidget);
+    expect(api.patches, 0);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('all skipped can be restored on a small phone', (t) async {
+    t.view.physicalSize = const Size(360, 760);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final api = Plans();
+    api.plans['1'] = meal(
+      '1',
+      'dinner',
+      items: [
+        {...egg('少糖'), 'is_skipped': true},
+      ],
+    )..['item_count'] = 0;
+    await mount(t, api);
+    await tap(t, find.text('餐桌'));
+    expect(find.text('确认开饭'), findsNothing);
+    await tap(t, find.text('恢复'));
+    expect(find.text('确认开饭'), findsOneWidget);
+    expect(api.patches, 1);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'abandon needs confirmation, leaves the draft and selects another meal',
     (tester) async {
@@ -221,7 +275,7 @@ void main() {
       await mount(tester, api);
       await tap(tester, find.text('餐桌'));
       await tap(tester, find.byTooltip('编辑洋葱炒鸡蛋'));
-      await tap(tester, find.text('编辑备注'));
+      await tap(tester, find.text('口味备注'));
       await tester.enterText(find.byType(TextField).last, '少盐');
       await tester.pump();
       await tester.binding.handlePopRoute();
@@ -231,11 +285,11 @@ void main() {
       expect(api.patches, 0);
       api.plans['1']!['rev'] = 2;
       api.plans['1']!['items'] = [egg('对方的备注')];
-      await tap(tester, find.text('保存这道菜'));
+      await tap(tester, find.text('保存备注'));
       expect(find.textContaining('对方的备注'), findsWidgets);
       expect(find.text('少盐'), findsOneWidget);
       expect(api.patches, 1);
-      await tap(tester, find.text('保存这道菜'));
+      await tap(tester, find.text('使用我的备注'));
       expect(api.patches, 2);
       expect(find.text('少盐'), findsOneWidget);
       final before = api.reads;

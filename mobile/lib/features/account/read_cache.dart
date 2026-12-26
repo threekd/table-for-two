@@ -201,6 +201,18 @@ class ReadCache {
     }
   }
 
+  Future<int?> sizeBytes() async {
+    if (closed || !disk) return null;
+    try {
+      final result = await (await db).rawQuery(
+        'SELECT coalesce(sum(length(cast(body as blob))),0) AS bytes FROM entries',
+      );
+      return result.first['bytes'] as int;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> invalidate(String prefix) async {
     _generation++;
     _memory.removeWhere((k, _) => k.startsWith(prefix));

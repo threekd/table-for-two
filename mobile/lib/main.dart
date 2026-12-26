@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'features/account/account_page.dart';
 
+import 'features/recipes/recipe_view.dart' show readingRoutes;
+
 void main() {
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks([
@@ -20,6 +22,7 @@ class MainApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorObservers: [readingRoutes],
       debugShowCheckedModeBanner: false,
       title: 'Table for Two',
       theme: ThemeData(

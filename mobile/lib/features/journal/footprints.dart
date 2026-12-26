@@ -2,146 +2,406 @@ part of 'timeline.dart';
 
 String isoDay(DateTime day) => day.toIso8601String().substring(0, 10);
 
-Future<String?> calendar(BuildContext context, Journal api) {
-  final today = DateTime.parse(api.table.today ?? isoDay(DateTime.now()));
-  var month = DateTime(today.year, today.month);
-  var request = api.stats('all');
-  return showModalBottomSheet<String>(
+typedef _Dates = ({String from, String to, bool backfill, bool whole});
+
+Future<_Dates?> _calendar(
+  BuildContext context,
+  Journal api,
+  DateTime today, {
+  bool range = false,
+  _Query? initial,
+  DateTime? at,
+  String? watching,
+  String? dishName,
+}) {
+  var month =
+      at ?? (initial?.from == null ? today : DateTime.parse(initial!.from!));
+  month = DateTime(month.year, month.month);
+  var years = false;
+  String? first = initial?.from, last = initial?.to;
+  var request = range
+      ? Future.value(<String, dynamic>{'days': <String, dynamic>{}})
+      : api.stats('all', watching);
+  return showModalBottomSheet<_Dates>(
     context: context,
-    isScrollControlled: true,
     useSafeArea: true,
-    builder: (ctx) => SafeArea(
-      child: StatefulBuilder(
-        builder: (ctx, update) => FutureBuilder(
-          future: request,
-          builder: (ctx, snap) {
-            if (snap.hasError) {
-              return TextButton(
-                onPressed: () => update(() => request = api.stats('all')),
-                child: Text('${api.failure(snap.error!)} · 重试'),
-              );
-            }
-            if (!snap.hasData) return const LinearProgressIndicator();
-            final days = snap.data!['days'] as Json;
-            final count = days.entries
-                .where((e) => e.key.startsWith(isoDay(month).substring(0, 7)))
-                .fold<int>(0, (n, e) => n + (e.value as int));
-            final offset = month.weekday - 1;
-            final last = DateTime(month.year, month.month + 1, 0);
-            final s = RecipeStyle.of(ctx);
-            return ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
-              children: [
-                const PaperTitle('食记日历'),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    IconButton(
-                      onPressed: () => update(
-                        () => month = DateTime(month.year, month.month - 1),
-                      ),
-                      icon: const Icon(Icons.chevron_left),
-                    ),
-                    Text(
-                      '${month.year}年 ${month.month}月',
-                      style: s.heading(20),
-                    ),
-                    IconButton(
-                      onPressed: last.isBefore(today)
-                          ? () => update(
-                              () =>
-                                  month = DateTime(month.year, month.month + 1),
-                            )
-                          : null,
-                      icon: const Icon(Icons.chevron_right),
-                    ),
-                  ],
+    isScrollControlled: true,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, update) {
+        final style = RecipeStyle.of(ctx);
+        final upper = DateTime(today.year, today.month);
+        void shift(int delta) {
+          final next = DateTime(month.year, month.month + delta);
+          if (!range) first = null;
+          if (years && next.year == upper.year && next.isAfter(upper)) {
+            update(() => month = upper);
+            return;
+          }
+          if (next.year >= 1 && !next.isAfter(upper)) {
+            update(() => month = next);
+          }
+        }
+
+        void done(
+          String from,
+          String to, {
+          bool add = false,
+          bool whole = false,
+        }) => Navigator.pop(ctx, (
+          from: from,
+          to: to,
+          backfill: add,
+          whole: whole,
+        ));
+        final end = DateTime(month.year, month.month + 1, 0);
+        final prefix = _ym(month);
+        final count = (month.weekday - 1 + end.day + 6) ~/ 7;
+        final scaling = MediaQuery.textScalerOf(ctx).scale(18);
+        return SheetFrame(
+          header: Row(
+            children: [
+              if (years)
+                IconButton(
+                  onPressed: () => update(() => years = false),
+                  icon: const Icon(Icons.arrow_back),
+                )
+              else
+                const SizedBox(width: 48),
+              Expanded(
+                child: PaperTitle(
+                  years
+                      ? '选择年月'
+                      : range
+                      ? '选择日期范围'
+                      : '食记日历',
                 ),
-                Table(
-                  children: [
-                    TableRow(
-                      children: [
-                        for (final d in '一二三四五六日'.split(''))
-                          Center(child: Text(d)),
-                      ],
-                    ),
-                    for (int start = 1 - offset; start <= last.day; start += 7)
-                      TableRow(
+              ),
+              IconButton(
+                onPressed: () => Navigator.pop(ctx),
+                icon: const Icon(Icons.close),
+              ),
+            ],
+          ),
+          body: FutureBuilder(
+            future: request,
+            builder: (ctx, snap) {
+              if (snap.hasError) {
+                return TextButton(
+                  onPressed: () =>
+                      update(() => request = api.stats('all', watching)),
+                  child: Text('${api.failure(snap.error!)} · 重试'),
+                );
+              }
+              if (!snap.hasData) return const DelayedBar();
+              final days = snap.data!['days'] as Json;
+              final meals = days.entries
+                  .where((e) => e.key.startsWith(prefix))
+                  .fold(0, (n, e) => n + (e.value as int));
+              final empty = first != null && !range && !days.containsKey(first);
+              Widget cell(int day) {
+                if (day < 1 || day > end.day) return const SizedBox.shrink();
+                final value = DateTime(month.year, month.month, day);
+                final id = isoDay(value);
+                final selected = first == id || last == id;
+                final dot = (days[id] as int? ?? 0).clamp(0, 3);
+                final band =
+                    range &&
+                    first != null &&
+                    last != null &&
+                    id.compareTo(first!) >= 0 &&
+                    id.compareTo(last!) <= 0;
+                return Semantics(
+                  selected: selected,
+                  label: '$id · ${days[id] ?? 0} 顿饭',
+                  child: InkWell(
+                    onTap: value.isAfter(today)
+                        ? null
+                        : () {
+                            if (range) {
+                              update(() {
+                                if (first == null || last != null) {
+                                  first = id;
+                                  last = null;
+                                } else if (first!.compareTo(id) > 0) {
+                                  last = first;
+                                  first = id;
+                                } else {
+                                  last = id;
+                                }
+                              });
+                            } else if (dot > 0) {
+                              done(id, id);
+                            } else {
+                              update(() => first = id);
+                            }
+                          },
+                    child: Container(
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: band
+                            ? style.accent.withValues(alpha: .45)
+                            : null,
+                        borderRadius: BorderRadius.horizontal(
+                          left: Radius.circular(id == first ? 26 : 0),
+                          right: Radius.circular(id == last ? 26 : 0),
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          for (int d = start; d < start + 7; d++)
-                            if (d < 1 || d > last.day)
-                              const SizedBox()
-                            else
-                              Builder(
-                                builder: (ctx) {
-                                  final date = DateTime(
-                                    month.year,
-                                    month.month,
-                                    d,
-                                  );
-                                  final key = isoDay(date);
-                                  return InkWell(
-                                    onTap: date.isAfter(today)
-                                        ? null
-                                        : () => Navigator.pop(ctx, key),
-                                    child: Container(
-                                      height: 48,
-                                      alignment: Alignment.center,
-                                      decoration: BoxDecoration(
-                                        color: date == today ? s.accent : null,
-                                        border: Border.all(
-                                          color: s.rule.withValues(alpha: .14),
-                                        ),
-                                      ),
-                                      child: Column(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Text(
-                                            '$d',
-                                            style: TextStyle(
-                                              color: date.isAfter(today)
-                                                  ? s.rule
-                                                  : s.ink,
-                                            ),
-                                          ),
-                                          if (days[key] != null)
-                                            const Icon(
-                                              Icons.circle,
-                                              size: 5,
-                                              color: Colors.deepOrange,
-                                            ),
-                                        ],
-                                      ),
+                          Container(
+                            padding: const EdgeInsets.all(3),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: id == isoDay(today)
+                                  ? Border.all(color: style.ink, width: 1.4)
+                                  : null,
+                              color: selected ? style.accent : null,
+                            ),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                '$day',
+                                style: style
+                                    .heading(18)
+                                    .copyWith(
+                                      color: value.isAfter(today)
+                                          ? style.muted.withValues(alpha: .45)
+                                          : style.ink,
                                     ),
-                                  );
-                                },
                               ),
+                            ),
+                          ),
+                          SizedBox(
+                            height: 6,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                for (int j = 0; j < dot; j++)
+                                  const Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: 1,
+                                    ),
+                                    child: Icon(
+                                      Icons.circle,
+                                      size: 5,
+                                      color: Color(0xffe87852),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
                         ],
                       ),
-                  ],
-                ),
-                Text('本月记录了 $count 顿饭', textAlign: TextAlign.center),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    ),
+                  ),
+                );
+              }
+
+              return SingleChildScrollView(
+                child: Column(
                   children: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx, isoDay(today)),
-                      child: const Text('回到今天'),
+                    const PaperRule(),
+                    if (dishName != null)
+                      Text('$dishName · 制作日历', style: style.heading(17)),
+                    Row(
+                      children: [
+                        IconButton(
+                          onPressed:
+                              month.year == 1 && (years || month.month == 1)
+                              ? null
+                              : () => shift(years ? -12 : -1),
+                          icon: const Icon(Icons.chevron_left),
+                        ),
+                        Expanded(
+                          child: TextButton(
+                            onPressed: () => update(() => years = !years),
+                            child: Text(
+                              years
+                                  ? '${month.year} 年'
+                                  : '${month.year}年${month.month}月  ﹀',
+                              style: style.heading(20),
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          onPressed:
+                              (years
+                                  ? month.year == today.year
+                                  : month == upper)
+                              ? null
+                              : () => shift(years ? 12 : 1),
+                          icon: const Icon(Icons.chevron_right),
+                        ),
+                      ],
                     ),
-                    FilledButton(
-                      onPressed: () =>
-                          Navigator.pop(ctx, isoDay(month).substring(0, 7)),
-                      child: const Text('查看整月'),
-                    ),
+                    if (years) ...[
+                      for (var row = 0; row < 4; row++) ...[
+                        Row(
+                          children: [
+                            for (final m in [
+                              row * 3 + 1,
+                              row * 3 + 2,
+                              row * 3 + 3,
+                            ])
+                              Expanded(
+                                child: TextButton(
+                                  onPressed:
+                                      DateTime(month.year, m).isAfter(upper)
+                                      ? null
+                                      : () => update(() {
+                                          if (!range) first = null;
+                                          month = DateTime(month.year, m);
+                                          years = false;
+                                        }),
+                                  child: Swash(
+                                    color: m == month.month
+                                        ? style.accent
+                                        : Colors.transparent,
+                                    child: Text(
+                                      '$m月',
+                                      style: style
+                                          .heading(18)
+                                          .copyWith(
+                                            color:
+                                                DateTime(
+                                                  month.year,
+                                                  m,
+                                                ).isAfter(upper)
+                                                ? style.muted
+                                                : style.ink,
+                                          ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const PaperRule(),
+                      ],
+                      TextButton(
+                        onPressed: () => update(() {
+                          month = upper;
+                          years = false;
+                        }),
+                        child: const Text('回到本月'),
+                      ),
+                    ] else ...[
+                      GestureDetector(
+                        onHorizontalDragEnd: (d) {
+                          final v = d.primaryVelocity ?? 0;
+                          if (v.abs() > 80) shift(v > 0 ? -1 : 1);
+                        },
+                        child: Column(
+                          children: [
+                            Row(
+                              children: [
+                                for (final w in '一二三四五六日'.split(''))
+                                  Expanded(
+                                    child: Center(
+                                      child: Text(w, style: style.heading(16)),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            for (int row = 0; row < count; row++) ...[
+                              const Divider(height: 1),
+                              SizedBox(
+                                height: scaling * 1.6 + 20,
+                                child: Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    for (int c = 0; c < 7; c++)
+                                      Expanded(
+                                        child: cell(
+                                          row * 7 + c + 2 - month.weekday,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const PaperRule(),
+                      if (range) ...[
+                        Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Text(
+                            first == null
+                                ? '请选择开始日期'
+                                : last == null
+                                ? '$first · 请选择结束日期'
+                                : '$first 至 $last',
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            TextButton(
+                              onPressed: () => update(() {
+                                first = last = null;
+                              }),
+                              child: const Text('重置'),
+                            ),
+                            Expanded(
+                              child: FilledButton(
+                                onPressed: first == null
+                                    ? null
+                                    : () => done(first!, last ?? first!),
+                                child: const Text('确定'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ] else ...[
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 66),
+                          child: Center(
+                            child: Text(
+                              empty
+                                  ? '${_short(first!)}${watching == null ? "还没有记录" : "没有制作记录"}'
+                                  : watching == null
+                                  ? '本月一起吃过 $meals 顿饭'
+                                  : '本月做过 $meals 次',
+                              style: style.heading(18),
+                            ),
+                          ),
+                        ),
+                        _actions(
+                          ctx,
+                          '回到今天',
+                          () => update(() {
+                            month = upper;
+                            first = null;
+                          }),
+                          watching != null
+                              ? '查看本月制作记录'
+                              : empty
+                              ? '＋ 补记这一天'
+                              : '查看本月全部食记',
+                          () {
+                            if (empty && watching == null) {
+                              done(first!, first!, add: true);
+                              return;
+                            }
+                            done(
+                              isoDay(month),
+                              isoDay(end.isAfter(today) ? today : end),
+                              whole: true,
+                            );
+                          },
+                        ),
+                      ],
+                    ],
                   ],
                 ),
-              ],
-            );
-          },
-        ),
-      ),
+              );
+            },
+          ),
+        );
+      },
     ),
   );
 }
@@ -152,6 +412,7 @@ Future<void> openStats(
   ValueChanged<String> open,
 ) {
   String period = 'all';
+  bool allDishes = false;
   var request = api.stats(period);
   return page<void>(
     context,
@@ -218,7 +479,7 @@ Future<void> openStats(
                           NotePaper(
                             child: Column(
                               children: [
-                                const Brand(width:68),
+                                const Brand(width: 68),
                                 if (data['first'] != null)
                                   Text('从 ${data["first"]} 开始'),
                                 Text(
@@ -232,42 +493,65 @@ Future<void> openStats(
                               ],
                             ),
                           ),
+                          if (keys.isEmpty)
+                            const Center(child: Scene(4, width: 135)),
                           if (keys.isNotEmpty) ...[
-                            PaperTitle(period == 'month' ? '每日用餐' : '每月用餐'),
-                            SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  for (final key in keys)
-                                    Padding(
-                                      padding: const EdgeInsets.all(6),
-                                      child: Column(
-                                        children: [
-                                          Text('${months[key]}'),
-                                          Container(
-                                            width: 24,
-                                            height: 90 * months[key]! / peak,
-                                            decoration: BoxDecoration(
-                                              color: s.accent,
-                                              borderRadius:
-                                                  BorderRadius.circular(6),
-                                            ),
-                                          ),
-                                          Text(
-                                            period == 'month'
-                                                ? key.substring(8)
-                                                : key,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                ],
+                            if (keys.length == 1)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
+                                ),
+                                child: Text(
+                                  '${keys.single} · 共 ${months.values.single} 顿饭',
+                                  style: s.heading(19),
+                                  textAlign: TextAlign.center,
+                                ),
                               ),
-                            ),
+                            if (keys.length > 1) ...[
+                              PaperTitle(period == 'month' ? '每日用餐' : '每月用餐'),
+                              SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    for (final key in keys)
+                                      Padding(
+                                        padding: const EdgeInsets.all(6),
+                                        child: Column(
+                                          children: [
+                                            Text('${months[key]}'),
+                                            Container(
+                                              width: 24,
+                                              height: 90 * months[key]! / peak,
+                                              decoration: BoxDecoration(
+                                                color: s.accent,
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
+                                              ),
+                                            ),
+                                            Text(
+                                              period == 'month'
+                                                  ? key.substring(8)
+                                                  : key,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
                             const PaperTitle('常做的菜'),
-                            for (final (i, d) in ranking.indexed)
+                            for (final (i, d)
+                                in ranking
+                                    .take(allDishes ? ranking.length : 5)
+                                    .indexed)
                               ListTile(
+                                leading: DishPicture(
+                                  name: d['name'],
+                                  width: 48,
+                                  fetch: api.recipes.thumbnail,
+                                ),
                                 title: Text('${i + 1}. ${d["name"]}'),
                                 subtitle: LinearProgressIndicator(
                                   value: d['count'] / ranking.first['count'],
@@ -279,6 +563,12 @@ Future<void> openStats(
                                   ctx,
                                   History(api, d['id'], d['name'], open),
                                 ),
+                              ),
+                            if (ranking.length > 5)
+                              TextButton(
+                                onPressed: () =>
+                                    update(() => allDishes = !allDishes),
+                                child: Text(allDishes ? '收起排行' : '查看全部排行'),
                               ),
                           ],
                         ],
@@ -337,15 +627,70 @@ class _HistoryState extends State<History> {
             );
           }
           if (!snap.hasData) {
-            return const Center(child: CircularProgressIndicator());
+            return Column(children: [Text(widget.name), const DelayedBar()]);
           }
           final items = snap.data!;
+          if (items.isEmpty) {
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(20, 48, 20, 24),
+              children: [
+                const Center(child: Scene(4, width: 168)),
+                const SizedBox(height: 16),
+                Text(
+                  widget.name,
+                  textAlign: TextAlign.center,
+                  style: RecipeStyle.of(ctx).heading(22),
+                ),
+                const SizedBox(height: 10),
+                const Text('还没有这道菜的制作记录', textAlign: TextAlign.center),
+              ],
+            );
+          }
           return ListView.builder(
             padding: const EdgeInsets.all(18),
             itemCount: items.length + 1,
             itemBuilder: (ctx, i) {
               if (i == 0) {
-                return PaperTitle('${widget.name} · 一起吃过 ${items.length} 次');
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        DishPicture(
+                          name: widget.name,
+                          width: 66,
+                          fetch: widget.api.recipes.thumbnail,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                widget.name,
+                                style: RecipeStyle.of(ctx).heading(21),
+                              ),
+                              Text(
+                                '一起吃过 ${items.length} 次',
+                                style: RecipeStyle.of(ctx).heading(18),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (items.length > 1)
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        children: [
+                          Text('首次 ${items.last.date}'),
+                          Text('最近 ${items.first.date}'),
+                        ],
+                      ),
+                    const SizedBox(height: 12),
+                    const PaperRule(),
+                  ],
+                );
               }
               final row = items[i - 1];
               final dish = row.dishes.firstWhere(
@@ -362,11 +707,38 @@ class _HistoryState extends State<History> {
                         '${row.date} · ${row.name}  ›',
                         style: RecipeStyle.of(ctx).heading(20),
                       ),
-                      if (photos.isNotEmpty)
-                        PhotoStrip(widget.api.recipes, photos, width: 160),
+                      if (photos.isNotEmpty) Album(widget.api.recipes, photos),
                       for (final e in dish['writing'] ?? [])
-                        Text(
-                          '${e["author"]} · ${e["stars"] == null ? "心得" : "★" * (e["stars"] as int)}  ${e["body"]}',
+                        Padding(
+                          padding: const EdgeInsets.only(top: 9),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: 8,
+                                children: [
+                                  Text(
+                                    e["author"],
+                                    style: RecipeStyle.of(ctx).heading(16),
+                                  ),
+                                  if (e["stars"] == null)
+                                    const Text("烹饪心得")
+                                  else
+                                    Text(
+                                      "★" * (e["stars"] as int),
+                                      style: const TextStyle(
+                                        color: Color(0xffc37319),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              if (e["body"] != "")
+                                Text(
+                                  e["body"],
+                                  style: const TextStyle(height: 1.5),
+                                ),
+                            ],
+                          ),
                         ),
                     ],
                   ),
