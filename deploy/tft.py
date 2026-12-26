@@ -21,7 +21,7 @@ from pathlib import Path
 
 from tft_recipes import export_recipes, migrate, read_recipes
 
-VERSION = "0.3.9"
+VERSION = "0.3.11"
 IMAGE = "table-for-two:" + VERSION
 TAR = f"table-for-two-{VERSION}-linux-amd64.tar"
 FILES = {

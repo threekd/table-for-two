@@ -278,10 +278,21 @@ class _RecipeViewState extends State<RecipeView>
     builder: (ctx, box) {
       final scale = MediaQuery.textScalerOf(ctx).scale(16);
       final items = rows(group, 'items');
-      bool short(Json row) =>
-          box.maxWidth >= scale * 19 &&
-          (row['name'] ?? '').toString().length <= 4 &&
-          (row['raw'] as String).length <= 10;
+      final dual = box.maxWidth >= scale * 19;
+      final notePattern = RegExp(r'^(.+?)\s*[（(]([^()（）]+)[）)]\s*$');
+      bool short(Json row) {
+        final name = row['name'] as String?;
+        final amount = row['amount'] as String?;
+        return dual &&
+            name != null &&
+            amount != null &&
+            amount.isNotEmpty &&
+            name.characters.length <= 3 &&
+            amount.characters.length <= 7 &&
+            !notePattern.hasMatch(amount) &&
+            (row['raw'] as String).length <= 10;
+      }
+
       Widget cell(Json row) {
         final String raw = row['raw'];
         final String? name = row['name'], amount = row['amount'];
@@ -292,22 +303,35 @@ class _RecipeViewState extends State<RecipeView>
             norm(raw) != norm('$name$amount')) {
           return Text(raw, style: const TextStyle(fontSize: 16, height: 1.45));
         }
+        final match = notePattern.firstMatch(amount);
+        final note = match?.group(2);
+        final separate =
+            note != null &&
+            (note.characters.length > 6 || !RegExp(r'\d').hasMatch(note));
+        const textStyle = TextStyle(fontSize: 16, height: 1.45);
         return Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              flex: 4,
-              child: Text(
-                name,
-                style: const TextStyle(fontSize: 16, height: 1.45),
-              ),
+            SizedBox(
+              width: dual ? (box.maxWidth - 12) * .21 : box.maxWidth * .36,
+              child: Text(name, style: textStyle),
             ),
             const SizedBox(width: 6),
             Expanded(
-              flex: 6,
-              child: Text(
-                amount,
-                style: const TextStyle(fontSize: 16, height: 1.45),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(separate ? match!.group(1)! : amount, style: textStyle),
+                  if (separate)
+                    Text(
+                      note,
+                      style: TextStyle(
+                        fontSize: 14,
+                        height: 1.4,
+                        color: style.muted,
+                      ),
+                    ),
+                ],
               ),
             ),
           ],
@@ -331,7 +355,7 @@ class _RecipeViewState extends State<RecipeView>
             decoration: BoxDecoration(
               border: Border(
                 bottom: BorderSide(
-                  color: style.rule.withValues(alpha: .26),
+                  color: style.rule.withValues(alpha: .16),
                   width: .7,
                 ),
               ),
@@ -353,8 +377,20 @@ class _RecipeViewState extends State<RecipeView>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.only(top: 8, bottom: 3),
-            child: Text(group['title'], style: style.heading(17)),
+            padding: const EdgeInsets.only(top: 18, bottom: 8),
+            child: Row(
+              children: [
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: box.maxWidth * .8),
+                  child: Text(group['title'], style: style.heading(18)),
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
+                  flex: 2,
+                  child: Opacity(opacity: .62, child: PaperRule()),
+                ),
+              ],
+            ),
           ),
           ...lines,
         ],

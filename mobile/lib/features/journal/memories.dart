@@ -67,49 +67,154 @@ Widget writingSection(
           ),
         ],
       ),
-      for (final row in notes)
-        NotePaper(
-          tint: Color.alphaBlend(
-            (row['mine'] == true ? style.marker : style.accent).withValues(
-              alpha: .24,
-            ),
-            style.paper,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  CircleAvatar(
-                    radius: 14,
-                    child: Text(
-                      row['author'].toString().characters.firstOrNull ?? '我',
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(row['author'], style: style.heading(18)),
-                  ),
-                ],
+      if (topic == 'rating')
+        _Ratings(api, notes.toList(), full: true)
+      else
+        for (final row in notes)
+          NotePaper(
+            tint: Color.alphaBlend(
+              (row['mine'] == true ? style.marker : style.accent).withValues(
+                alpha: .24,
               ),
-              if (row['stars'] != null)
-                Text(
-                  '★' * (row['stars'] as int),
-                  style: const TextStyle(
-                    fontSize: 21,
-                    color: Color(0xffcc770d),
+              style.paper,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 14,
+                      child: Text(
+                        row['author'].toString().characters.firstOrNull ?? '我',
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(row['author'], style: style.heading(18)),
+                    ),
+                  ],
+                ),
+                if (row['body'] != '')
+                  SelectableText(
+                    row['body'],
+                    style: const TextStyle(height: 1.7),
                   ),
-                ),
-              if (row['body'] != '')
-                SelectableText(
-                  row['body'],
-                  style: const TextStyle(height: 1.7),
-                ),
-            ],
+              ],
+            ),
           ),
-        ),
     ],
   );
+}
+
+class _Ratings extends StatelessWidget {
+  const _Ratings(this.api, this.rows, {this.full = false});
+  final Journal api;
+  final List<Json> rows;
+  final bool full;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = RecipeStyle.of(context);
+    final compact =
+        !full &&
+        rows.length == 2 &&
+        rows.every((row) => (row['body'] as String).trim().isEmpty);
+
+    Widget review(Json row, {bool inline = false}) {
+      final stars = row['stars'] as int;
+      final String author = row['author'];
+      final String body = row['body'];
+      final score = Text(
+        '★' * stars + '☆' * (5 - stars),
+        semanticsLabel: inline ? '$author，$stars 星' : '$stars 星',
+        style: TextStyle(
+          fontSize: full ? 17 : 14,
+          color: style.painted ? const Color(0xffb97725) : style.ink,
+        ),
+      );
+      final avatar = AccountPortrait(
+        api: api.recipes.api,
+        session: api.recipes.session,
+        id: row['avatar_id'],
+        radius: full ? 15 : 12,
+        portrait: {
+          'id': row['author_id'] ?? (row['mine'] == true ? '1' : '2'),
+          'avatar_preset': row['avatar_preset'],
+        },
+      );
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          crossAxisAlignment: inline
+              ? CrossAxisAlignment.center
+              : CrossAxisAlignment.start,
+          children: [
+            avatar,
+            const SizedBox(width: 7),
+            Expanded(
+              child: inline
+                  ? score
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 9,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              author,
+                              style: TextStyle(
+                                fontSize: full ? 15 : 13,
+                                color: style.muted,
+                              ),
+                            ),
+                            score,
+                          ],
+                        ),
+                        if (body.trim().isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 3),
+                            child: full
+                                ? SelectableText(
+                                    body,
+                                    style: const TextStyle(height: 1.55),
+                                  )
+                                : Text(
+                                    body,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      height: 1.45,
+                                    ),
+                                  ),
+                          ),
+                      ],
+                    ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final pair =
+            compact &&
+            constraints.maxWidth >=
+                2 * (40 + MediaQuery.textScalerOf(context).scale(14) * 5);
+        return pair
+            ? Row(
+                children: [
+                  for (final row in rows)
+                    Expanded(child: review(row, inline: true)),
+                ],
+              )
+            : Column(children: [for (final row in rows) review(row)]);
+      },
+    );
+  }
 }
 
 class WritingEditor extends StatefulWidget {

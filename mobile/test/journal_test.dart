@@ -224,7 +224,7 @@ void main() {
   ) async {
     final api = ExtendedRecords();
     await start(t, api);
-    await tap(t,find.text('餐桌'));
+    await tap(t, find.text('餐桌'));
     t.view.physicalSize = const Size(320, 610);
     t.platformDispatcher.textScaleFactorTestValue = 1.45;
     addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
@@ -259,6 +259,62 @@ void main() {
     await back(t);
     expect(find.text('已选 1 道菜'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('timeline keeps both authors and star-only ratings', (t) async {
+    final api = ExtendedRecords();
+    api.record['items'][0] = {
+      ...api.record['items'][0] as Json,
+      'writing': [
+        {
+          'topic': 'rating',
+          'author': '小林',
+          'stars': 5,
+          'body': '下次还想吃',
+          'item_id': '1',
+        },
+        {
+          'topic': 'rating',
+          'author': '小周',
+          'stars': 4,
+          'body': '',
+          'item_id': '1',
+        },
+      ],
+    };
+    await start(t, api);
+    await tap(t, find.text('食记'));
+    expect(find.text('炒蛋'), findsOneWidget);
+    expect(find.text('小林'), findsOneWidget);
+    expect(find.text('小周'), findsOneWidget);
+    expect(find.text('★★★★☆'), findsOneWidget);
+    expect(find.text('下次还想吃', findRichText: true), findsOneWidget);
+  });
+  testWidgets('two star-only reviews share one line and keep dish navigation', (
+    t,
+  ) async {
+    final api = ExtendedRecords();
+    api.record['items'][0] = {
+      ...api.record['items'][0] as Json,
+      'writing': [
+        for (final stars in [4, 5])
+          {
+            'topic': 'rating',
+            'stars': stars,
+            'body': '',
+            'item_id': '1',
+            'author': '成员$stars',
+          },
+      ],
+    };
+    await start(t, api);
+    await tap(t, find.text('食记'));
+    final first = find.text('★★★★☆');
+    final second = find.text('★★★★★');
+    expect(t.getTopLeft(first).dy, t.getTopLeft(second).dy);
+    expect(t.getTopLeft(first).dx, lessThan(t.getTopLeft(second).dx));
+    expect(find.text('成员4'), findsNothing);
+    await tap(t, first);
+    expect(find.text('味道怎么样？'), findsOneWidget);
   });
   testWidgets('daily diary, dish review, lesson and history', (t) async {
     final api = ExtendedRecords();

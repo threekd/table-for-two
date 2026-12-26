@@ -132,6 +132,11 @@ void main() {
 
       await tap(find.text('洋葱炒鸡蛋'));
       await tap(find.textContaining('重试'));
+      expect(find.text('主料'), findsOneWidget);
+      expect(find.text('调料'), findsOneWidget);
+      expect(find.text('能够均匀覆盖锅底'), findsOneWidget);
+      expect(find.text('15+15ml'), findsOneWidget);
+      expect(find.text('2 个（约 500g）'), findsOneWidget);
       await tap(find.text('食材清单'));
       await tap(find.byType(Checkbox).first);
       await tap(find.text('准备工作'));

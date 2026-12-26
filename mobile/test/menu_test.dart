@@ -30,7 +30,12 @@ class MenuApi extends AccountApi {
   bool liked = false, lost = false;
   int writes = 0, reads = 0;
   Uri? last;
-  Json get dish => {...example, 'is_favorite': liked};
+  bool assigned = false;
+  Json get dish => {
+    ...example,
+    'is_favorite': liked,
+    if (assigned) 'category': {'id': '1', 'name': '荤菜'},
+  };
   @override
   Future<Json> call(
     String origin,
@@ -222,7 +227,13 @@ void main() {
         await tester.pumpAndSettle();
       }
 
+      api.assigned = true;
       await mount(Appearance.journal);
+      expect(find.text('未分类'), findsNothing);
+      api.assigned = false;
+      await tester.pumpWidget(const SizedBox());
+      await mount(Appearance.journal);
+      expect(find.text('未分类'), findsOneWidget);
       expect(api.last!.queryParameters['is_listed'], 'true');
       await tap(find.text('荤菜'));
       await tap(find.byTooltip('选择洋葱炒鸡蛋'));

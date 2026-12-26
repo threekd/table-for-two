@@ -153,6 +153,14 @@ void main() {
     expect(suggestedKind('Asia/Shanghai', instant: time), 'lunch');
     expect(suggestedKind('UTC', instant: time), 'late_night');
   });
+  testWidgets('empty table makes ordering the primary action', (t) async {
+    await mount(t, Plans());
+    await tap(t, find.text('餐桌'));
+    expect(find.widgetWithText(FilledButton, '去菜单点餐'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, '新建餐次'), findsOneWidget);
+    await tap(t, find.text('去菜单点餐'));
+    expect(find.text('洋葱炒鸡蛋'), findsOneWidget);
+  });
   testWidgets('previewing another meal does not change the destination', (
     t,
   ) async {

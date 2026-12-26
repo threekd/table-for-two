@@ -1,7 +1,7 @@
 name: table_for_two
 description: "Table for Two 家庭菜谱与餐桌"
 publish_to: 'none'
-version: 0.3.11+34
+version: 0.3.12+36
 
 environment:
   sdk: ^3.14.4

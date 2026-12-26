@@ -112,6 +112,10 @@ def test_entry_photos_history_and_correction(dinner):
     assert p.put(
         f"journal/1/items/{item}/photos", json={"rev": 5, "photo_ids": [photo]}
     ).is_success
+    timeline = p.get("journal").json()["items"][0]["dishes"][0]
+    assert timeline["writing"][0]["author_id"]
+    assert "avatar_id" in timeline["writing"][0]
+    assert [(w["topic"], w["stars"]) for w in timeline["writing"]] == [("rating", 5)]
     dish = p.get("journal?dish_id=1").json()["items"][0]["dishes"][0]
     assert dish["photos"] == [photo] and len(dish["writing"]) == 2
     for rev, ids in [(6, items(2)), (7, items(2, 1))]:

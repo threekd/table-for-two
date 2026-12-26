@@ -13,6 +13,7 @@ from app.db.schema_001 import media, users
 from app.db.schema_002 import dishes
 from app.db.schema_004 import meal_items, meal_photos, meals, wishes
 from app.db.schema_006 import entries, pictures
+from app.db.schema_007 import presets
 from app.modules.catalog.taxonomy import Id
 from app.modules.identity.models import Input
 from app.modules.identity.routes import check_session
@@ -33,6 +34,9 @@ class Writing(BaseModel):
     item_id: str | None
     topic: str
     author: str
+    author_id: str
+    avatar_id: str | None
+    avatar_preset: str | None
     mine: bool
     body: str
     stars: int | None
@@ -222,7 +226,8 @@ def journal(
                             writing=[
                                 w
                                 for w in texts[i.id]
-                                if i.dish_id == dish_id
+                                if w.topic == "rating"
+                                or i.dish_id == dish_id
                                 or (
                                     needle
                                     and w.topic == "lesson"
@@ -261,8 +266,9 @@ def extras(db, user, ids, dish=None, diaries=None):
         photos[str(r.item_id)].append(str(r.media_id))
     if dish is not None:
         query = (
-            select(entries, users.c.nickname)
+            select(entries, users.c.nickname, users.c.avatar_id, presets.c.preset)
             .join(users, users.c.id == entries.c.author_id)
+            .outerjoin(presets, presets.c.user_id == users.c.id)
             .where(entries.c.meal_id.in_(ids))
         )
         if dish:
@@ -285,6 +291,9 @@ def extras(db, user, ids, dish=None, diaries=None):
                     item_id=key,
                     topic=r.topic,
                     author=r.nickname,
+                    author_id=str(r.author_id),
+                    avatar_id=str(r.avatar_id) if r.avatar_id else None,
+                    avatar_preset=r.preset,
                     mine=user == r.author_id,
                     body=r.body,
                     stars=r.stars,

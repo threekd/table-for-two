@@ -6,6 +6,7 @@ import '../../design/dish_picture.dart';
 import '../../design/recipe_style.dart';
 import '../meals/meals.dart';
 import '../recipes/recipes.dart';
+import '../account/settings_page.dart' show AccountPortrait;
 import 'records.dart';
 import 'editor.dart';
 
@@ -424,6 +425,19 @@ class TimelineState extends State<Timeline> {
         for (final d in c.dishes)
           if ((d['photos'] as List?)?.isNotEmpty == true) d['photos'][0],
     ];
+    final rated = <({Json dish, List<Json> ratings})>[];
+    final other = <Json>[];
+    for (final dish in c.dishes) {
+      final ratings = (dish['writing'] as List? ?? [])
+          .cast<Json>()
+          .where((w) => w['topic'] == 'rating')
+          .toList();
+      if (ratings.isEmpty) {
+        other.add(dish);
+      } else {
+        rated.add((dish: dish, ratings: ratings));
+      }
+    }
     final notes = [
       ...c.diaries,
       if (_query.q.isNotEmpty)
@@ -555,15 +569,44 @@ class TimelineState extends State<Timeline> {
                                 ],
                               ),
                             ),
-                            const SizedBox(height: 6),
-                            _names(c, style, false),
+                            if (rated.isEmpty) ...[
+                              const SizedBox(height: 6),
+                              _names(other, style, false),
+                            ],
                           ],
                         ),
-                      )
-                    else
+                      ),
+                    for (final entry in rated)
+                      InkWell(
+                        onTap: widget.openNote == null
+                            ? null
+                            : () => widget.openNote!(
+                                c.id,
+                                entry.dish['item_id'] ??
+                                    entry.ratings.first['item_id'],
+                              ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 9),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                entry.dish['name'],
+                                style: style.heading(17),
+                              ),
+                              _Ratings(widget.api, entry.ratings),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (other.isNotEmpty && (ids.isEmpty || rated.isNotEmpty))
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 10),
-                        child: _names(c, style, c.dishes.length <= 3),
+                        child: _names(
+                          other,
+                          style,
+                          rated.isEmpty && other.length <= 3,
+                        ),
                       ),
                     for (final n in notes)
                       InkWell(
@@ -721,12 +764,12 @@ class _Line extends CustomPainter {
   bool shouldRepaint(_Line old) => show != old.show || end != old.end;
 }
 
-Widget _names(JournalCard c, RecipeStyle s, bool art) => Wrap(
+Widget _names(List<Json> dishes, RecipeStyle s, bool art) => Wrap(
   alignment: WrapAlignment.center,
   spacing: 8,
   runSpacing: 4,
   children: [
-    for (final d in c.dishes)
+    for (final d in dishes)
       Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -753,17 +796,12 @@ Widget _excerpt(RecipeStyle s, Json note, String q) {
             -1);
   final start = at > 16 ? at - 12 : 0;
   final lesson = note['topic'] == 'lesson';
-  return Container(
-    padding: const EdgeInsets.all(10),
-    margin: const EdgeInsets.only(bottom: 8),
-    decoration: BoxDecoration(
-      color: Color.alphaBlend(
-        (lesson || note['mine'] == true ? s.accent : s.marker).withValues(
-          alpha: .25,
-        ),
-        s.paper,
+  return NotePaper(
+    tint: Color.alphaBlend(
+      (lesson || note['mine'] == true ? s.accent : s.marker).withValues(
+        alpha: .25,
       ),
-      borderRadius: BorderRadius.circular(7),
+      s.paper,
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -772,29 +810,30 @@ Widget _excerpt(RecipeStyle s, Json note, String q) {
           '${note["author"]} · ${lesson ? "烹饪心得" : "日记"}',
           style: s.heading(15),
         ),
-        Text.rich(
-          TextSpan(
-            children: [
-              if (start > 0) const TextSpan(text: '…'),
-              if (at < 0)
-                TextSpan(text: body)
-              else ...[
-                TextSpan(text: body.substring(start, at)),
-                TextSpan(
-                  text: body.substring(at, at + q.length),
-                  style: TextStyle(
-                    decoration: TextDecoration.underline,
-                    decorationColor: s.marker,
-                    decorationThickness: 3,
+        if (body.trim().isNotEmpty)
+          Text.rich(
+            TextSpan(
+              children: [
+                if (start > 0) const TextSpan(text: '…'),
+                if (at < 0)
+                  TextSpan(text: body)
+                else ...[
+                  TextSpan(text: body.substring(start, at)),
+                  TextSpan(
+                    text: body.substring(at, at + q.length),
+                    style: TextStyle(
+                      decoration: TextDecoration.underline,
+                      decorationColor: s.marker,
+                      decorationThickness: 3,
+                    ),
                   ),
-                ),
-                TextSpan(text: body.substring(at + q.length)),
+                  TextSpan(text: body.substring(at + q.length)),
+                ],
               ],
-            ],
+            ),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
           ),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
       ],
     ),
   );

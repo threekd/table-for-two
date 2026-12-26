@@ -375,17 +375,18 @@ class _TablePageState extends State<TablePage> {
                         Center(
                           child: Text('今天还没有餐次', style: style.heading(22)),
                         ),
-                        if (create != null)
-                          Center(
-                            child: FilledButton(
-                              onPressed: create,
-                              child: const Text('新建餐次'),
-                            ),
+                        const SizedBox(height: 14),
+                        Center(
+                          child: FilledButton(
+                            onPressed: toMenu,
+                            child: const Text('去菜单点餐'),
                           ),
-                        TextButton(
-                          onPressed: toMenu,
-                          child: const Text('去菜单点菜'),
                         ),
+                        if (create != null)
+                          TextButton(
+                            onPressed: create,
+                            child: const Text('新建餐次'),
+                          ),
                       ],
                       if (meal != null) ...[
                         NotePaper(

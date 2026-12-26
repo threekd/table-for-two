@@ -108,7 +108,8 @@ class MenuPageState extends State<MenuPage> {
               '': '全部',
               for (final c in rows(prior[0]!.value, 'items'))
                 c['id'] as String: c['name'] as String,
-              'unassigned': '未分类',
+              if (rows(data, 'items').any((d) => d['category'] == null))
+                'unassigned': '未分类',
             };
             tags = {
               for (final t in rows(prior[1]!.value, 'items'))
@@ -195,7 +196,11 @@ class MenuPageState extends State<MenuPage> {
           repo.taxonomy('tags', force: force),
         ]);
         if (!mounted || request != generation) return;
-        categories = {'': '全部', ...result.first, 'unassigned': '未分类'};
+        categories = {
+          '': '全部',
+          ...result.first,
+          if (categories.containsKey('unassigned')) 'unassigned': '未分类',
+        };
         tags = result.last;
         filters.retainAll(tags.keys);
         if (!categories.containsKey(category ?? '')) category = null;
@@ -228,6 +233,14 @@ class MenuPageState extends State<MenuPage> {
         }
         cursor = page.next;
       } while (found.isEmpty && cursor != null);
+      if (!filtered && found.values.any((d) => d.category == null)) {
+        categories['unassigned'] = '未分类';
+      } else if (!filtered && cursor == null) {
+        categories.remove('unassigned');
+      } else if (taxonomy) {
+        // The first page or a filtered result cannot prove the category is empty.
+        unawaited(checkUnassigned(categories, force));
+      }
       if (taxonomy) fetched = DateTime.now();
       consumed[category] = visited;
       WidgetsBinding.instance.addPostFrameCallback((_) => moreIfNear());
@@ -241,6 +254,28 @@ class MenuPageState extends State<MenuPage> {
       failed = true;
     } finally {
       if (mounted && request == generation) setState(() => busy = false);
+    }
+  }
+
+  Future<void> checkUnassigned(Map<String, String> current, bool force) async {
+    try {
+      final page = await repo.list(
+        menu: true,
+        category: 'unassigned',
+        force: force,
+      );
+      if (!mounted || !identical(current, categories)) return;
+      if (page.dishes.isNotEmpty) {
+        setState(() => categories['unassigned'] = '未分类');
+      } else if (page.next == null) {
+        setState(() => categories.remove('unassigned'));
+        if (category == 'unassigned') {
+          category = null;
+          reset();
+        }
+      }
+    } on AccountError catch (e) {
+      if (mounted && e.status == 401) await widget.favorites.expired();
     }
   }
 

@@ -4197,6 +4197,32 @@
             "title": "Author",
             "type": "string"
           },
+          "author_id": {
+            "title": "Author Id",
+            "type": "string"
+          },
+          "avatar_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Id"
+          },
+          "avatar_preset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Preset"
+          },
           "body": {
             "title": "Body",
             "type": "string"
@@ -4236,6 +4262,9 @@
           "item_id",
           "topic",
           "author",
+          "author_id",
+          "avatar_id",
+          "avatar_preset",
           "mine",
           "body",
           "stars"
