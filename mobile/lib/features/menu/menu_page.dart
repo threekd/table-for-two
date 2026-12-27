@@ -1,6 +1,9 @@
 import '../../design/feedback.dart';
 
 import 'dart:async';
+import 'dart:math' as math;
+
+import 'menu_index.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -11,6 +14,8 @@ import '../recipes/recipes.dart';
 import 'favorites.dart';
 import 'selection.dart';
 import 'dish_sheet.dart';
+
+part 'grouped_menu.dart';
 
 class MenuPage extends StatefulWidget {
   const MenuPage({
@@ -63,6 +68,141 @@ class MenuPageState extends State<MenuPage> {
   String? lastDish;
   double lastOffset = 0;
   final consumed = <String?, Set<String>>{};
+  bool legacy = false;
+  bool get modern => !legacy && repo.session.features.contains('menu_snapshot');
+  MenuIndex? index;
+  bool scrolling = false;
+  Timer? settle;
+  Json? deferred;
+  int deferredRead = 0;
+  void installSnapshot(Json data, int read) {
+    final fresh = MenuIndex(data);
+    widget.draft?.reconcile(fresh.dishes);
+    if (scrolling && index != null) {
+      deferred = data;
+      deferredRead = read;
+      return;
+    }
+    deferred = null;
+    widget.favorites.accept(fresh.dishes, read);
+    index = fresh;
+    tags = fresh.tags;
+    filters.retainAll(tags.keys);
+    rebuildMatches();
+    setState(() {});
+  }
+
+  bool handleScroll(ScrollNotification n) {
+    if (n.metrics.axis != Axis.vertical) return false;
+    if (n is ScrollStartNotification) {
+      settle?.cancel();
+      scrolling = true;
+    }
+    if (n is ScrollEndNotification) {
+      settle?.cancel();
+      settle = Timer(const Duration(milliseconds: 120), () {
+        scrolling = false;
+        if (mounted && deferred != null && !viewing) {
+          installSnapshot(deferred!, deferredRead);
+        }
+      });
+    }
+    return false;
+  }
+
+  Color tagColor(String id, RecipeStyle style) {
+    final shade = index?.tones[id];
+    const palette = [
+      0xffe4f1d9,
+      0xffffe7ce,
+      0xfffff0c4,
+      0xffffdfd5,
+      0xffede4f6,
+      0xffdcedfa,
+      0xfff9e0eb,
+      0xffeee3da,
+    ];
+    return shade == null
+        ? style.accent
+        : Color(palette[shade % palette.length]);
+  }
+
+  String term = '';
+  List<Dish> matches = [];
+  Timer? retry;
+  bool liked(Dish d) => widget.favorites.value(d) == true;
+  List<Dish> matching(Set<String> selected) =>
+      index?.match(term, selected, only ? liked : null) ?? [];
+  void rebuildMatches() {
+    matches = matching(filters);
+  }
+
+  Future<void> syncMenu(bool force) async {
+    if (busy) return;
+    final seq = ++generation;
+    final read = widget.favorites.beginRead();
+    final changes = widget.favorites.changes;
+    setState(() => busy = true);
+    void accept(Json data) {
+      if (!mounted || seq != generation) return;
+      installSnapshot(data, read);
+    }
+
+    try {
+      if (index == null) {
+        final old = await repo.api
+            .cacheFor(repo.session)
+            ?.peek('snapshot:1:menu');
+        if (old != null) {
+          try {
+            accept(old.value);
+          } catch (_) {
+            /* discard incompatible cache */
+          }
+        }
+      }
+      final data = await repo.api.menuSnapshot(repo.session, force: force);
+      if (!mounted || seq != generation) return;
+      if (changes != widget.favorites.changes || viewing) {
+        refreshOnClose = true;
+        return;
+      }
+      accept(data);
+      failed = false;
+      fetched = DateTime.now();
+      retry?.cancel();
+    } catch (e) {
+      if (!mounted) return;
+      if (e is AccountError && e.status == 401) {
+        await widget.favorites.expired();
+        return;
+      }
+      if (e is AccountError && e.status == 404) {
+        legacy = true;
+        busy = false;
+        await refresh();
+        return;
+      }
+      failed = true;
+      retry?.cancel();
+      retry = Timer(const Duration(seconds: 15), () {
+        if (mounted &&
+            WidgetsBinding.instance.lifecycleState ==
+                AppLifecycleState.resumed) {
+          refresh();
+        }
+      });
+    } finally {
+      if (mounted && seq == generation) {
+        setState(() => busy = false);
+        if (refreshOnClose && !viewing) {
+          refreshOnClose = false;
+          unawaited(refresh());
+        }
+      }
+    }
+  }
+
   void moreIfNear() {
     if (!mounted ||
         busy ||
@@ -92,6 +232,10 @@ class MenuPageState extends State<MenuPage> {
 
   DateTime? fetched;
   Future<void> initial() async {
+    if (modern) {
+      await syncMenu(true);
+      return;
+    }
     final cache = repo.api.cacheFor(repo.session);
     if (cache != null) {
       final prior = await Future.wait([
@@ -126,11 +270,12 @@ class MenuPageState extends State<MenuPage> {
     if (mounted) await refresh(force: false);
   }
 
-  void ifStale() {
+  void ifStale({bool resumed = false}) {
     if (!busy &&
-        (fetched == null ||
+        (failed ||
+            fetched == null ||
             DateTime.now().difference(fetched!) >=
-                const Duration(minutes: 5))) {
+                Duration(seconds: modern ? (resumed ? 60 : 180) : 300))) {
       refresh();
     }
   }
@@ -138,6 +283,15 @@ class MenuPageState extends State<MenuPage> {
   void saved() {
     if (seen == widget.favorites.changes) return;
     seen = widget.favorites.changes;
+    if (modern) {
+      if (viewing) {
+        refreshOnClose = true;
+      } else {
+        setState(rebuildMatches);
+        refresh();
+      }
+      return;
+    }
     if (only) {
       if (viewing) {
         refreshOnClose = true;
@@ -151,6 +305,8 @@ class MenuPageState extends State<MenuPage> {
   void dispose() {
     widget.favorites.removeListener(saved);
     timer?.cancel();
+    retry?.cancel();
+    settle?.cancel();
     search.dispose();
     focus.dispose();
     scroll.dispose();
@@ -169,6 +325,10 @@ class MenuPageState extends State<MenuPage> {
   }
 
   Future<void> refresh({bool force = true}) async {
+    if (modern) {
+      await syncMenu(force);
+      return;
+    }
     final active = pages[category];
     pages.clear();
     if (active != null) pages[category] = active;
@@ -280,6 +440,23 @@ class MenuPageState extends State<MenuPage> {
   }
 
   void reset({bool delayed = false}) {
+    if (modern) {
+      timer?.cancel();
+      void update() {
+        if (!mounted || !search.value.composing.isCollapsed) return;
+        setState(() {
+          term = search.text.trim().toLowerCase();
+          rebuildMatches();
+        });
+      }
+
+      if (delayed) {
+        timer = Timer(const Duration(milliseconds: 250), update);
+      } else {
+        update();
+      }
+      return;
+    }
     timer?.cancel();
     generation++;
     pages.clear();
@@ -341,6 +518,10 @@ class MenuPageState extends State<MenuPage> {
   }
 
   void toggleSearch() {
+    if (searching && modern) {
+      search.clear();
+      reset();
+    }
     setState(() => searching = !searching);
     widget.onSearchChanged?.call();
     if (searching) {
@@ -353,96 +534,119 @@ class MenuPageState extends State<MenuPage> {
   Future<void> selectTags() async {
     focus.unfocus();
     final pending = {...filters};
+    if (modern) viewing = true;
     final selection = await showModalBottomSheet<Set<String>>(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, update) => SheetFrame(
-          header: const SheetTitle('按标签筛选'),
-          body: SingleChildScrollView(
-            child: LayoutBuilder(
-              builder: (context, box) {
-                final style = RecipeStyle.of(context);
-                final cols =
-                    box.maxWidth < 312 ||
-                        MediaQuery.textScalerOf(context).scale(15) > 18
-                    ? 2
-                    : 3;
-                return Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  children: [
-                    for (final entry in tags.entries)
-                      SizedBox(
-                        width: (box.maxWidth - (cols - 1) * 10) / cols,
-                        child: OutlinedButton(
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 4),
-                            backgroundColor: pending.contains(entry.key)
-                                ? style.accent
-                                : null,
-                            side: BorderSide(color: style.rule, width: .8),
-                          ),
-                          onPressed: () => update(() {
-                            if (!pending.remove(entry.key)) {
-                              pending.add(entry.key);
-                            }
-                          }),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              if (pending.contains(entry.key))
-                                const PenIcon('check', Icons.check, size: 16),
-                              Flexible(
-                                child: Text(
-                                  entry.value,
-                                  style: style.heading(16),
-                                  textAlign: TextAlign.center,
-                                ),
+        builder: (ctx, update) {
+          final results = matching(pending);
+          final counts = index?.counts(results) ?? {};
+          return SheetFrame(
+            header: const SheetTitle('按标签筛选'),
+            body: SingleChildScrollView(
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final style = RecipeStyle.of(context);
+                  final cols =
+                      box.maxWidth < 312 ||
+                          MediaQuery.textScalerOf(context).scale(15) > 18
+                      ? 2
+                      : 3;
+                  return Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      for (final entry in tags.entries)
+                        SizedBox(
+                          width: (box.maxWidth - (cols - 1) * 10) / cols,
+                          child: OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
                               ),
-                            ],
+                              backgroundColor: pending.contains(entry.key)
+                                  ? tagColor(entry.key, style)
+                                  : null,
+                              side: BorderSide(color: style.rule, width: .8),
+                            ),
+                            onPressed:
+                                modern &&
+                                    !pending.contains(entry.key) &&
+                                    (counts[entry.key] ?? 0) == 0
+                                ? null
+                                : () => update(() {
+                                    if (!pending.remove(entry.key)) {
+                                      pending.add(entry.key);
+                                    }
+                                  }),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                if (pending.contains(entry.key))
+                                  const PenIcon('check', Icons.check, size: 16),
+                                Flexible(
+                                  child: Text(
+                                    modern
+                                        ? '${entry.value} ${counts[entry.key] ?? 0}'
+                                        : entry.value,
+                                    style: style.heading(16),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                  ],
-                );
-              },
+                    ],
+                  );
+                },
+              ),
             ),
-          ),
-          footer: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const PaperRule(),
-              Text(
-                pending.isEmpty
-                    ? '可选择多个标签'
-                    : '已选 ${pending.length} 个标签，菜品需同时符合。',
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => update(pending.clear),
-                      child: const Text('重置'),
+            footer: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const PaperRule(),
+                Text(
+                  pending.isEmpty
+                      ? '可选择多个标签'
+                      : '已选 ${pending.length} 个标签，菜品需同时符合。',
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => update(pending.clear),
+                        child: const Text('重置'),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    flex: 2,
-                    child: FilledButton(
-                      onPressed: () => Navigator.pop(ctx, pending),
-                      child: const Text('查看结果'),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton(
+                        onPressed: () => Navigator.pop(ctx, pending),
+                        child: Text(
+                          modern ? '查看 ${results.length} 道菜' : '查看结果',
+                        ),
+                      ),
                     ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
+    if (modern && mounted) {
+      viewing = false;
+      if (refreshOnClose || deferred != null) {
+        refreshOnClose = false;
+        refresh();
+      }
+    }
     if (mounted && selection != null) {
       filters = selection;
       reset();
@@ -487,7 +691,8 @@ class MenuPageState extends State<MenuPage> {
     controller.dispose();
     viewing = false;
     if (!mounted) return;
-    if (refreshOnClose) {
+    if (modern && only) setState(rebuildMatches);
+    if (refreshOnClose || deferred != null) {
       refreshOnClose = false;
       refresh();
     }
@@ -522,7 +727,7 @@ class MenuPageState extends State<MenuPage> {
   Widget build(BuildContext context) {
     final style = RecipeStyle.of(context);
     final page = pages[category];
-    final items = page?.dishes ?? <Dish>[];
+    final items = modern ? matches : page?.dishes ?? <Dish>[];
     final compact =
         MediaQuery.sizeOf(context).height -
             MediaQuery.viewInsetsOf(context).bottom <
@@ -655,14 +860,91 @@ class MenuPageState extends State<MenuPage> {
                 ),
               ),
               if (items.isNotEmpty)
-                TextButton(onPressed: clear, child: const Text('清空筛选')),
+                TextButton(
+                  onPressed: modern
+                      ? () {
+                          filters.clear();
+                          only = false;
+                          reset();
+                        }
+                      : clear,
+                  child: const Text('清空筛选'),
+                ),
             ],
           ),
         SizedBox(height: 2, child: widget.opening ? const DelayedBar() : null),
-        if (failed && items.isNotEmpty && page?.next == null)
+        if (failed &&
+            (modern ? index != null : items.isNotEmpty && page?.next == null))
           Notice('刷新失败，已保留原内容 · 重试', manualRefresh),
         Expanded(
-          child: busy && items.isEmpty && categories.isEmpty
+          child: modern && index != null
+              ? Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    NotificationListener<ScrollNotification>(
+                      onNotification: handleScroll,
+                      child: _GroupedMenu(
+                        items,
+                        index!,
+                        term,
+                        '$only:${(filters.toList()..sort()).join(",")}:$term',
+                        tile,
+                        manualRefresh,
+                      ),
+                    ),
+                    if (items.isEmpty)
+                      Center(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            children: [
+                              const Scene(8, width: 126),
+                              Text(
+                                index!.dishes.isEmpty
+                                    ? '暂时没有上架的菜'
+                                    : term.isNotEmpty
+                                    ? '没找到相关菜品'
+                                    : filters.isNotEmpty
+                                    ? '没有符合条件的菜'
+                                    : index!.hasFavorites
+                                    ? '收藏的菜暂时都下架了'
+                                    : '还没有收藏喜欢的菜',
+                                textAlign: TextAlign.center,
+                                style: style.heading(19),
+                              ),
+                              if (filters.isNotEmpty || only)
+                                TextButton(
+                                  onPressed: () {
+                                    filters.clear();
+                                    only = false;
+                                    reset();
+                                  },
+                                  child: const Text('清空筛选'),
+                                )
+                              else if (term.isNotEmpty) ...[
+                                if (!failed && !busy && widget.onWish != null)
+                                  TextButton(
+                                    onPressed: widget.onWish,
+                                    child: const Text('许个愿'),
+                                  ),
+                                TextButton(
+                                  onPressed: () {
+                                    search.clear();
+                                    reset();
+                                  },
+                                  child: const Text('清空搜索'),
+                                ),
+                              ] else
+                                TextButton(
+                                  onPressed: manualRefresh,
+                                  child: const Text('刷新菜单'),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                )
+              : busy && items.isEmpty && categories.isEmpty
               ? const LoadingPaper()
               : failed && items.isEmpty && categories.isEmpty
               ? Center(
@@ -890,15 +1172,54 @@ class MenuPageState extends State<MenuPage> {
     );
   }
 
+  Widget _matchTitle(Dish dish, RecipeStyle style) {
+    final name = dish.name;
+    final at = name.toLowerCase().indexOf(term);
+    final ingredient = dish.allIngredients
+        .where((v) => v.toLowerCase().contains(term))
+        .firstOrNull;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (at < 0 || at + term.length > name.length)
+          Text(
+            name,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: style.heading(20),
+          )
+        else
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(text: name.substring(0, at)),
+                TextSpan(
+                  text: name.substring(at, at + term.length),
+                  style: TextStyle(backgroundColor: style.marker),
+                ),
+                TextSpan(text: name.substring(at + term.length)),
+              ],
+            ),
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: style.heading(20),
+          ),
+        if (at < 0 && ingredient != null)
+          Text(
+            '含$ingredient',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: style.muted, fontSize: 14),
+          ),
+      ],
+    );
+  }
+
   Widget tile(Dish dish, RecipeStyle style) {
     final w = MediaQuery.sizeOf(context).width;
     final large = MediaQuery.textScalerOf(context).scale(16) >= 21;
-    final pictureWidth = large
-        ? 56.0
-        : (w < 390 ? 74 + (w - 360) * .45 : 88 + (w - 390) * .2).clamp(
-            64.0,
-            96.0,
-          );
+    final pictureWidth = _pictureWidth(w, large);
     return InkWell(
       key: ValueKey(dish.id),
       onTap: () =>
@@ -917,17 +1238,19 @@ class MenuPageState extends State<MenuPage> {
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: _MenuName(
-                dish.name,
-                style.heading(
-                  w < 350
-                      ? 18
-                      : w >= 410
-                      ? 21
-                      : 20,
-                ),
-                large,
-              ),
+              child: modern && term.isNotEmpty
+                  ? _matchTitle(dish, style)
+                  : _MenuName(
+                      dish.name,
+                      style.heading(
+                        w < 350
+                            ? 18
+                            : w >= 410
+                            ? 21
+                            : 20,
+                      ),
+                      large,
+                    ),
             ),
             if (widget.pickOne != null && widget.existing != null)
               widget.existing!(dish) ?? const Icon(Icons.add_circle_outline)

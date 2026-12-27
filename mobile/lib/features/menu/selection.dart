@@ -16,6 +16,14 @@ class Pick {
 
 /// One draft per signed-in menu. It deliberately has no persistence or network layer.
 class MenuDraft extends ChangeNotifier {
+  Set<String>? _available;
+  bool invalid(Pick p) => _available?.contains(p.dish.id) == false;
+  bool get blocked => picks.any(invalid);
+  void reconcile(List<Dish> dishes) {
+    _available = dishes.map((d) => d.id).toSet();
+    if (length > 0) notifyListeners();
+  }
+
   final _items = <String, Pick>{};
   int get length => _items.length;
   List<Pick> get picks => List.unmodifiable(_items.values);
@@ -115,7 +123,7 @@ class PickButton extends StatelessWidget {
 void showPicks(
   BuildContext context,
   MenuDraft draft,
-  ImageLoader fetch,
+  ImageLoader? fetch,
   VoidCallback submit,
 ) {
   showModalBottomSheet<void>(
@@ -170,14 +178,16 @@ class DraftBar extends StatelessWidget {
               if (submit != null)
                 Expanded(
                   child: TextButton.icon(
-                    onPressed: submit,
+                    onPressed: draft.blocked
+                        ? () => showPicks(context, draft, fetch, submit!)
+                        : submit,
                     style: TextButton.styleFrom(
                       foregroundColor: Colors.white,
                       minimumSize: const Size(0, 48),
                     ),
                     iconAlignment: IconAlignment.end,
                     icon: const Icon(Icons.arrow_forward),
-                    label: const Text('加入餐桌'),
+                    label: Text(draft.blocked ? '核对清单' : '加入餐桌'),
                   ),
                 ),
             ],
@@ -199,6 +209,22 @@ class _Picks extends StatefulWidget {
 
 class _PicksState extends State<_Picks> {
   Timer? timer;
+  List<(Pick, int)> removedBatch = [];
+  void clearInvalid() {
+    timer?.cancel();
+    removedBatch = [
+      for (final e in draft.picks.indexed)
+        if (draft.invalid(e.$2)) (e.$2, e.$1),
+    ];
+    for (final e in removedBatch) {
+      draft.toggle(e.$1.dish);
+    }
+    setState(() => removed = null);
+    timer = Timer(const Duration(seconds: 5), () {
+      if (mounted) setState(() => removedBatch = []);
+    });
+  }
+
   Pick? removed;
   int at = 0;
   MenuDraft get draft => widget.draft;
@@ -218,6 +244,7 @@ class _PicksState extends State<_Picks> {
 
   void remove(Pick item) {
     timer?.cancel();
+    removedBatch = [];
     at = draft.picks.indexOf(item);
     setState(() => removed = item);
     draft.toggle(item.dish);
@@ -287,6 +314,11 @@ class _PicksState extends State<_Picks> {
                               p.dish.name,
                               style: RecipeStyle.of(context).heading(20),
                             ),
+                            if (draft.invalid(p))
+                              const Text(
+                                '暂不可点，请移除后再提交',
+                                style: TextStyle(color: Color(0xffa43a29)),
+                              ),
                             TextFormField(
                               initialValue: p.note,
                               minLines: 1,
@@ -331,6 +363,17 @@ class _PicksState extends State<_Picks> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (removedBatch.isNotEmpty)
+            TextButton(
+              onPressed: () {
+                timer?.cancel();
+                for (final e in removedBatch) {
+                  draft.restore(e.$1, e.$2);
+                }
+                setState(() => removedBatch = []);
+              },
+              child: Text('已移除 ${removedBatch.length} 道 · 撤销'),
+            ),
           if (removed case final item?)
             Material(
               color: RecipeStyle.of(context).accent,
@@ -353,7 +396,12 @@ class _PicksState extends State<_Picks> {
               ),
             ),
           const SizedBox(height: 8),
-          if (widget.submit != null && draft.length > 0)
+          if (draft.blocked)
+            OutlinedButton(
+              onPressed: clearInvalid,
+              child: const Text('移除暂不可点的菜品'),
+            )
+          else if (widget.submit != null && draft.length > 0)
             FilledButton(
               onPressed: () {
                 Navigator.pop(context);
