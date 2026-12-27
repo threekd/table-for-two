@@ -69,6 +69,31 @@ export async function workspace(page: Page) {
   await page.keyboard.press("Enter");
   await page.keyboard.insertText("洋葱 1 个");
   await expect(body).toContainText("- 洋葱 1 个");
+  const selected = page.locator(".cm-selectionBackground").first();
+  await page.keyboard.press("Shift+Home");
+  await expect(selected).toHaveCSS("background-color", "rgb(149, 203, 255)");
+  await expect(body.locator(".cm-activeLine")).toHaveCSS(
+    "background-color",
+    "rgba(0, 0, 0, 0)",
+  );
+  await page.screenshot({ path: "../.local/markdown-selection.png" });
+  await page.getByTitle("返回菜谱库").focus();
+  await expect(selected).toHaveCSS("background-color", "rgb(200, 220, 239)");
+  await body.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(selected).toHaveCount(0);
+  await expect(body.locator(".cm-activeLine")).toHaveCSS(
+    "background-color",
+    "rgb(255, 240, 229)",
+  );
+  const line = await body.locator(".cm-activeLine").boundingBox();
+  if (!line) throw Error("Missing ingredient line");
+  await page.mouse.move(line.x + 22, line.y + line.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(line.x + 90, line.y + line.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect(selected).toHaveCSS("background-color", "rgb(149, 203, 255)");
+  await page.keyboard.press("Control+End");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
   await page.keyboard.insertText(

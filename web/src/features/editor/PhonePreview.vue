@@ -98,6 +98,14 @@ function attrs(key: string) {
 }
 function jump(e: MouseEvent) {
   const target = e.target as HTMLElement;
+  const selection = window.getSelection();
+  if (
+    !target.closest("button") &&
+    selection &&
+    !selection.isCollapsed &&
+    (e.currentTarget as HTMLElement).contains(selection.anchorNode)
+  )
+    return;
   if (target.closest("a,input,label,summary") && !target.closest("button"))
     return;
   const line = target.closest<HTMLElement>("[data-source]")?.dataset.source;

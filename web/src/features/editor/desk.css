@@ -207,6 +207,24 @@
   background: #fff0e5;
   border-radius: 5px;
 }
+/* CodeMirror draws selections underneath the line backgrounds. */
+.code .cm-editor:has(.cm-selectionBackground) .cm-activeLine {
+  background: transparent;
+}
+.code .cm-editor .cm-selectionLayer .cm-selectionBackground {
+  background: #c8dcef;
+}
+.code
+  .cm-editor.cm-focused
+  .cm-scroller
+  .cm-selectionLayer
+  .cm-selectionBackground {
+  background: #95cbff;
+}
+.paper ::selection {
+  background: #95cbff;
+  color: #30221d;
+}
 .code .invalid-line {
   box-shadow: inset 3px 0 #bc3916;
 }
