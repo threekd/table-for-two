@@ -15,6 +15,7 @@ from app.core.settings import Settings
 from app.db.database import database
 from app.db.validation import CURRENT, schema
 from app.modules.catalog.exchange import router as exchange
+from app.modules.catalog.menu import router as menu
 from app.modules.catalog.routes import router as catalog
 from app.modules.catalog.taxonomy import router as taxonomy
 from app.modules.identity.instance import router
@@ -182,7 +183,7 @@ def create_app(settings: Settings) -> FastAPI:
     api.include_router(
         exchange, prefix="/api/v1", responses={"default": {"model": Error}}
     )
-    for extra in (taxonomy, pictures, meals, completion, journal, wishes, updates):
+    for extra in (menu, taxonomy, pictures, meals, completion, journal, wishes, updates):
         api.include_router(
             extra, prefix="/api/v1", responses={"default": {"model": Error}}
         )

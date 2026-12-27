@@ -1,0 +1,50 @@
+{
+  "groups": [
+    {
+      "category_id": "1",
+      "order_version": "b160caa1794e205bfccdfcb21e6916bd3012969c72acc42dd98caef22e244bb9",
+      "ids": [
+        "1",
+        "2",
+        "3"
+      ]
+    },
+    {
+      "category_id": null,
+      "order_version": "a92e3928afea494721145a138757671832545420542c399a181130484d0d8117",
+      "ids": []
+    }
+  ],
+  "categories": [
+    {
+      "id": "1",
+      "name": "家常菜",
+      "rev": 1,
+      "tone": null,
+      "position": 1
+    }
+  ],
+  "items": [
+    {
+      "id": "1",
+      "name": "小炒青菜",
+      "is_listed": true,
+      "cover_id": null,
+      "cutout_id": null
+    },
+    {
+      "id": "2",
+      "name": "番茄炒蛋",
+      "is_listed": true,
+      "cover_id": null,
+      "cutout_id": null
+    },
+    {
+      "id": "3",
+      "name": "豆腐汤",
+      "is_listed": false,
+      "cover_id": null,
+      "cutout_id": null
+    }
+  ]
+}

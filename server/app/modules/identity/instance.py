@@ -1,3 +1,5 @@
+import os
+
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -31,7 +33,15 @@ def discover(request: Request) -> Instance:
         initialized=key is not None,
         instance_key=key,
         api_majors=[1],
-        features=["favorites", "menu_filters", "meal_table", "meal_overview", "journal", "wishes"],
+        features=[
+            *(["menu_snapshot", "menu_order"] if menu_enabled() else []),
+            "favorites",
+            "menu_filters",
+            "meal_table",
+            "meal_overview",
+            "journal",
+            "wishes",
+        ],
         limits=Limits(
             markdown_bytes=1024**2,
             image_bytes=15 * 1024**2,
@@ -39,3 +49,7 @@ def discover(request: Request) -> Instance:
             image_types=["image/jpeg", "image/png", "image/webp"],
         ),
     )
+
+
+def menu_enabled():
+    return os.environ.get("TFT_MENU_ENABLED", "1") != "0"

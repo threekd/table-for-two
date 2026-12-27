@@ -410,33 +410,6 @@
         "title": "Categorize",
         "type": "object"
       },
-      "Change": {
-        "additionalProperties": false,
-        "properties": {
-          "current_password": {
-            "format": "password",
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Current Password",
-            "type": "string",
-            "writeOnly": true
-          },
-          "new_password": {
-            "format": "password",
-            "maxLength": 128,
-            "minLength": 12,
-            "title": "New Password",
-            "type": "string",
-            "writeOnly": true
-          }
-        },
-        "required": [
-          "new_password",
-          "current_password"
-        ],
-        "title": "Change",
-        "type": "object"
-      },
       "Completion": {
         "additionalProperties": false,
         "properties": {
@@ -525,7 +498,7 @@
           },
           "ingredient_groups": {
             "items": {
-              "$ref": "#/components/schemas/Group"
+              "$ref": "#/components/schemas/app__modules__recipes__parser__Group"
             },
             "title": "Ingredient Groups",
             "type": "array"
@@ -1054,7 +1027,7 @@
         "title": "EditorPreview",
         "type": "object"
       },
-      "Entry": {
+      "Entry-Input": {
         "additionalProperties": false,
         "properties": {
           "body": {
@@ -1105,6 +1078,53 @@
           "rev",
           "topic",
           "body"
+        ],
+        "title": "Entry",
+        "type": "object"
+      },
+      "Entry-Output": {
+        "properties": {
+          "cover_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Id"
+          },
+          "cutout_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cutout Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_listed": {
+            "title": "Is Listed",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "is_listed",
+          "cover_id",
+          "cutout_id"
         ],
         "title": "Entry",
         "type": "object"
@@ -1310,22 +1330,38 @@
         "title": "GrantIssue",
         "type": "object"
       },
-      "Group": {
+      "Group-Input": {
+        "additionalProperties": false,
         "properties": {
-          "items": {
+          "category_id": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9][0-9]{0,17}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "ids": {
             "items": {
-              "$ref": "#/components/schemas/Ingredient"
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "type": "string"
             },
-            "title": "Items",
+            "title": "Ids",
             "type": "array"
           },
-          "title": {
-            "title": "Title",
+          "order_version": {
+            "title": "Order Version",
             "type": "string"
           }
         },
         "required": [
-          "title"
+          "category_id",
+          "order_version",
+          "ids"
         ],
         "title": "Group",
         "type": "object"
@@ -2650,6 +2686,136 @@
         "title": "Members",
         "type": "object"
       },
+      "MenuItem": {
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Taxon"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cover": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Media"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "cutout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Media"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "flavor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flavor"
+          },
+          "has_steps": {
+            "title": "Has Steps",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "ingredients": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ingredients",
+            "type": "array"
+          },
+          "is_favorite": {
+            "title": "Is Favorite",
+            "type": "boolean"
+          },
+          "is_listed": {
+            "title": "Is Listed",
+            "type": "boolean"
+          },
+          "main_ingredients": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Main Ingredients",
+            "type": "array"
+          },
+          "menu_position": {
+            "title": "Menu Position",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rev": {
+            "title": "Rev",
+            "type": "integer"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/Taxon"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "is_favorite",
+          "id",
+          "rev",
+          "name",
+          "summary",
+          "flavor",
+          "is_listed",
+          "has_steps",
+          "created_at",
+          "ingredients",
+          "main_ingredients",
+          "updated_at",
+          "menu_position"
+        ],
+        "title": "MenuItem",
+        "type": "object"
+      },
       "Name": {
         "additionalProperties": false,
         "properties": {
@@ -3453,6 +3619,64 @@
         "title": "Section",
         "type": "object"
       },
+      "Snapshot": {
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/Taxon"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "favorite_count": {
+            "title": "Favorite Count",
+            "type": "integer"
+          },
+          "has_favorites": {
+            "title": "Has Favorites",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MenuItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "menu_version": {
+            "title": "Menu Version",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/Taxon"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "total_count": {
+            "title": "Total Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "menu_version",
+          "categories",
+          "tags",
+          "items",
+          "total_count",
+          "favorite_count",
+          "has_favorites"
+        ],
+        "title": "Snapshot",
+        "type": "object"
+      },
       "Source": {
         "properties": {
           "external_id": {
@@ -4191,6 +4415,38 @@
         "title": "WishRef",
         "type": "object"
       },
+      "Workspace": {
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/Taxon"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/app__modules__catalog__menu__Group"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Entry-Output"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "groups",
+          "categories",
+          "items"
+        ],
+        "title": "Workspace",
+        "type": "object"
+      },
       "Writing": {
         "properties": {
           "author": {
@@ -4328,6 +4584,87 @@
         "title": "Issue",
         "type": "object"
       },
+      "app__modules__catalog__menu__Change": {
+        "additionalProperties": false,
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/Group-Input"
+            },
+            "minItems": 1,
+            "title": "Groups",
+            "type": "array"
+          }
+        },
+        "required": [
+          "groups"
+        ],
+        "title": "Change",
+        "type": "object"
+      },
+      "app__modules__catalog__menu__Group": {
+        "additionalProperties": false,
+        "properties": {
+          "category_id": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9][0-9]{0,17}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "ids": {
+            "items": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "type": "string"
+            },
+            "title": "Ids",
+            "type": "array"
+          },
+          "order_version": {
+            "title": "Order Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category_id",
+          "order_version",
+          "ids"
+        ],
+        "title": "Group",
+        "type": "object"
+      },
+      "app__modules__identity__management__Change": {
+        "additionalProperties": false,
+        "properties": {
+          "current_password": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Current Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "new_password": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 12,
+            "title": "New Password",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "new_password",
+          "current_password"
+        ],
+        "title": "Change",
+        "type": "object"
+      },
       "app__modules__recipes__legacy__History": {
         "properties": {
           "date_text": {
@@ -4375,6 +4712,26 @@
           "raw"
         ],
         "title": "History",
+        "type": "object"
+      },
+      "app__modules__recipes__parser__Group": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Ingredient"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "Group",
         "type": "object"
       },
       "app__modules__recipes__parser__Issue": {
@@ -6424,7 +6781,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Entry"
+                "$ref": "#/components/schemas/Entry-Input"
               }
             }
           },
@@ -6526,7 +6883,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Change"
+                "$ref": "#/components/schemas/app__modules__identity__management__Change"
               }
             }
           },
@@ -7287,6 +7644,113 @@
           }
         },
         "summary": "Content"
+      }
+    },
+    "/api/v1/menu": {
+      "get": {
+        "operationId": "menu_api_v1_menu_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "include_unlisted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Unlisted",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Snapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "304": {
+            "description": "Unchanged"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Menu"
+      }
+    },
+    "/api/v1/menu/order": {
+      "get": {
+        "operationId": "read_order_api_v1_menu_order_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Workspace"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Read Order"
+      },
+      "put": {
+        "operationId": "save_order_api_v1_menu_order_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__modules__catalog__menu__Change"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Workspace"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Save Order"
       }
     },
     "/api/v1/password-resets/consume": {

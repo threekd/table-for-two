@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "menu_version": "39fd4b8d3709aa7e2ef684113ef87517d173272930d12800cf1055794f9f05f2",
+  "categories": [
+    {
+      "id": "1",
+      "name": "家常菜",
+      "rev": 1,
+      "tone": null,
+      "position": 1
+    }
+  ],
+  "tags": [],
+  "items": [
+    {
+      "is_favorite": false,
+      "id": "1",
+      "rev": 1,
+      "name": "小炒青菜",
+      "summary": null,
+      "flavor": null,
+      "category": {
+        "id": "1",
+        "name": "家常菜",
+        "rev": 1,
+        "tone": null,
+        "position": 1
+      },
+      "tags": [],
+      "cover": null,
+      "cutout": null,
+      "is_listed": true,
+      "has_steps": false,
+      "created_at": "2026-12-27T13:03:36.801Z",
+      "ingredients": [],
+      "main_ingredients": [],
+      "updated_at": "2026-12-27T13:03:36.801Z",
+      "menu_position": 1
+    },
+    {
+      "is_favorite": true,
+      "id": "2",
+      "rev": 1,
+      "name": "番茄炒蛋",
+      "summary": null,
+      "flavor": null,
+      "category": {
+        "id": "1",
+        "name": "家常菜",
+        "rev": 1,
+        "tone": null,
+        "position": 1
+      },
+      "tags": [],
+      "cover": null,
+      "cutout": null,
+      "is_listed": true,
+      "has_steps": false,
+      "created_at": "2026-12-27T13:03:36.815Z",
+      "ingredients": [],
+      "main_ingredients": [],
+      "updated_at": "2026-12-27T13:03:36.815Z",
+      "menu_position": 2
+    }
+  ],
+  "total_count": 2,
+  "favorite_count": 1,
+  "has_favorites": true
+}
