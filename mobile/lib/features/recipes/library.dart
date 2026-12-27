@@ -675,7 +675,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
     }
     if (mounted && !busy) {
       if (inMenu && selected == null) {
-        menu.currentState?.ifStale();
+        menu.currentState?.ifStale(resumed: true);
       } else {
         load(id: selected?.id, meal: readingMeal, quiet: true);
       }

@@ -10,6 +10,9 @@ List<Json> rows(Json content, String field) =>
 
 class Dish {
   final String id, name;
+  final String? categoryId;
+  final List<String> allIngredients;
+  final Set<String> tagIds;
   final bool hasSteps, listed;
   final bool? favorite;
   final List<String> ingredients;
@@ -20,6 +23,14 @@ class Dish {
   final List<String> tags;
   Dish(Json data)
     : id = data['id'],
+      categoryId = data['category']?['id'],
+      tagIds = {
+        for (final tag in data['tags'] ?? [])
+          if (tag['id'] is String) tag['id'] as String,
+      },
+      allIngredients =
+          ((data['ingredients'] ?? data['main_ingredients']) as List)
+              .cast<String>(),
       favorite = data['is_favorite'],
       cover = data['cover']?['id'],
       cutout = data['cutout']?['id'],
@@ -54,6 +65,36 @@ class RecipeRepository {
     bool force = false,
     void Function(Json)? stale,
   }) async {
+    if (!menu &&
+        session.features.contains('menu_snapshot') &&
+        category == null &&
+        tags.isEmpty &&
+        !favoritesOnly &&
+        cursor == null) {
+      try {
+        final data = await api.menuSnapshot(
+          session,
+          all: true,
+          force: force,
+          stale: stale,
+        );
+        final q = search.trim().toLowerCase();
+        return (
+          dishes: rows(data, 'items')
+              .map(Dish.new)
+              .where(
+                (d) =>
+                    q.isEmpty ||
+                    d.name.toLowerCase().contains(q) ||
+                    d.allIngredients.any((i) => i.toLowerCase().contains(q)),
+              )
+              .toList(),
+          next: null,
+        );
+      } on AccountError catch (e) {
+        if (e.status != 404) rethrow;
+      }
+    }
     final params = {
       if (menu) 'is_listed': 'true',
       'category_id': ?category,

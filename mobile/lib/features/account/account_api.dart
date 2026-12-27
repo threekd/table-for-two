@@ -128,6 +128,50 @@ class AccountApi {
     Session? session,
   }) => _send(origin, path, method, data, session);
 
+  Future<Json> menuSnapshot(
+    Session s, {
+    bool all = false,
+    bool force = false,
+    void Function(Json)? stale,
+  }) async {
+    final cache = cacheFor(s);
+    final path = all ? 'menu?include_unlisted=true' : 'menu';
+    final tag = 'snapshot:1:$path';
+    final stamp = cache?.generation;
+    final previous = await cache?.peek(tag);
+    if (previous != null && !force) {
+      if (previous.value['menu_version'] != null &&
+          cache!.fresh(previous.time, const Duration(minutes: 3))) {
+        return previous.value;
+      }
+      stale?.call(previous.value);
+    }
+    Future<Json> read() async {
+      final data = await _send(
+        s.origin,
+        path,
+        'GET',
+        null,
+        s,
+        priorMenu: previous?.value,
+      );
+      if (data['schema_version'] != 1 ||
+          data['items'] is! List ||
+          data['total_count'] != (data['items'] as List).length ||
+          data['tags'] is! List ||
+          data['categories'] is! List ||
+          data['menu_version'] is! String) {
+        throw const AccountError('无法识别菜单数据');
+      }
+      if (cache != null && stamp == cache.generation) {
+        cache.put(tag, data, stamp!);
+      }
+      return data;
+    }
+
+    return cache == null ? read() : cache.once(tag, read);
+  }
+
   Future<Json> createMeal(Session session, String key, Json data) =>
       _send(session.origin, 'meals', 'POST', data, session, creationKey: key);
 
@@ -154,6 +198,7 @@ class AccountApi {
     Object? data,
     Session? session, {
     String? creationKey,
+    Json? priorMenu,
   }) async {
     final base = endpoint(origin);
     if (base == null ||
@@ -177,12 +222,18 @@ class AccountApi {
           sendTimeout: data is FormData ? const Duration(seconds: 60) : null,
           receiveTimeout: data is FormData ? const Duration(seconds: 60) : null,
           followRedirects: false,
+          validateStatus: priorMenu == null
+              ? null
+              : (s) => s == 304 || (s != null && s >= 200 && s < 300),
           headers: {
+            if (priorMenu?['menu_version'] case final String v)
+              'If-None-Match': '"$v"',
             'Idempotency-Key': ?creationKey,
             if (session != null) 'Authorization': 'Bearer ${session.token}',
           },
         ),
       );
+      if (result.statusCode == 304 && priorMenu != null) return priorMenu;
       if (session != null && method != 'GET') {
         final cache = cacheFor(session);
         if (cache != null) {
@@ -294,6 +345,8 @@ class AccountApi {
     const known = {
       'favorites',
       'menu_filters',
+      'menu_snapshot',
+      'menu_order',
       'meal_table',
       'meal_overview',
       'journal',

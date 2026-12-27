@@ -181,7 +181,13 @@ class ReadCache {
     final first = await peek(menu);
     await invalidate('dishes?');
     final stamp = generation;
-    for (final path in [menu, 'dishes', 'dishes/$id']) {
+    for (final path in [
+      'snapshot:1:menu',
+      'snapshot:1:menu?include_unlisted=true',
+      menu,
+      'dishes',
+      'dishes/$id',
+    ]) {
       final raw = (path == menu ? first : await peek(path))?.value;
       if (raw == null || generation != stamp) continue;
       if (path == 'dishes/$id') {
@@ -189,6 +195,15 @@ class ReadCache {
       } else if (raw['items'] is List) {
         put(path, {
           ...raw,
+          if (path.startsWith('snapshot:')) ...{
+            'menu_version': null,
+            'has_favorites': selected || raw['has_favorites'] == true,
+            'favorite_count': (raw['items'] as List)
+                .where(
+                  (i) => i['id'] == id ? selected : i['is_favorite'] == true,
+                )
+                .length,
+          },
           'items': [
             for (final item in raw['items'])
               if (item['id'] == id)
