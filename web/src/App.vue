@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watchEffect } from "vue";
 import AuthShell from "./features/account/AuthShell.vue";
 import AccountPanel from "./features/account/AccountPanel.vue";
 const download = ref(location.hash === "#download");
@@ -18,6 +18,13 @@ const connected = computed(
 );
 
 const waiting = ref(false);
+watchEffect(() => {
+  if (!connected.value)
+    document.title =
+      status.value === "checking"
+        ? "Table for Two"
+        : `${states[status.value][0]} · Table for Two`;
+});
 async function check() {
   waiting.value = false;
   const timer = setTimeout(() => (waiting.value = true), 300);

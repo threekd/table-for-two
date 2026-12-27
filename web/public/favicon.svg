@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="8" fill="#fff0d7"/>
+  <path fill="#e36153" d="M16 11C14 9 9 6 12 3.5Q14 2 16 4.5Q18 2 20 3.5C23 6 18 9 16 11Z"/>
+  <g stroke="#512e20" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+    <defs>
+    <g id="bowl">
+      <path fill="#fffdf6" d="M2 18Q2 14 5 14Q8.5 9 12 14Q15 14 15 18Z"/>
+      <path fill="currentColor" d="M2 18H15Q15 24 11 25V27H6V25Q2 24 2 18Z"/>
+      <path fill="none" stroke-width="1.4" d="M5.5 20.5v.4M11.5 20.5v.4M7.5 22q1 1.4 2 0"/>
+    </g>
+    </defs>
+    <use href="#bowl" color="#91c1d0"/>
+    <use href="#bowl" x="15" color="#f6a49c"/>
+  </g>
+</svg>

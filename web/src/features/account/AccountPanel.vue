@@ -9,7 +9,7 @@ import Bowls from "../../BrandBowls.vue";
 import { Check, ShieldCheck, Clock } from "@lucide/vue";
 import SettingsPanel from "./SettingsPanel.vue";
 import { expired, changeSession } from "./api";
-import { ref, onMounted, onBeforeUnmount } from "vue";
+import { ref, onMounted, onBeforeUnmount, watchEffect } from "vue";
 import { UserRound, House, Info, LogOut, ChevronRight } from "@lucide/vue";
 import Avatar from "./MemberAvatar.vue";
 import "./settings.css";
@@ -71,6 +71,17 @@ const host = location.host;
 const date = (s: string) =>
   new Date(s).toLocaleString("zh-CN", { hour12: false });
 const notice = ref("");
+watchEffect(() => {
+  if (profile.value) return;
+  const titles = {
+    login: "登录",
+    create: second.value ? "创建管理员账号" : "创建餐桌",
+    join: "加入餐桌",
+    reset: "重置密码",
+  };
+  const title = invalid.value ? "链接已失效" : titles[mode.value];
+  document.title = loading.value ? "Table for Two" : `${title} · Table for Two`;
+});
 function sessionExpired() {
   if (profile.value) {
     reset();

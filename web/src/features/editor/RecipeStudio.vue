@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+  watchEffect,
+} from "vue";
 import { template, preference } from "./document";
 import StudioBar from "./StudioBar.vue";
 import EditorDesk from "./EditorDesk.vue";
@@ -397,6 +404,12 @@ onBeforeUnmount(() => {
   clearTimeout(timer);
   sequence++;
   window.removeEventListener("beforeunload", guard);
+});
+watchEffect(() => {
+  const title = editing.value
+    ? preview.value?.name || dish.value?.name || "新建菜谱"
+    : "菜谱库";
+  document.title = `${title} · Table for Two`;
 });
 watch(editing, () => {
   window.scrollTo(0, 0);

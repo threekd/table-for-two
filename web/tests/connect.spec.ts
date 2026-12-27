@@ -4,6 +4,12 @@ import sample from "../../contracts/instance.json" with { type: "json" };
 test("real instance, incompatible major and retry", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading")).toHaveText("创建我们的餐桌");
+  await expect(page).toHaveTitle("创建餐桌 · Table for Two");
+  await page.locator('link[rel="icon"]').evaluate(async (link) => {
+    const icon = new Image();
+    icon.src = (link as HTMLLinkElement).href;
+    await icon.decode();
+  });
   await page.screenshot({ path: "../.local/web-connection.png" });
   await page.route(
     "**/api/v1/instance",
@@ -12,6 +18,7 @@ test("real instance, incompatible major and retry", async ({ page }) => {
   );
   await page.reload();
   await expect(page.getByRole("heading")).toHaveText("版本不兼容");
+  await expect(page).toHaveTitle("版本不兼容 · Table for Two");
   await page.getByRole("button").click();
   await expect(page.getByRole("heading")).toHaveText("创建我们的餐桌");
 });
@@ -95,6 +102,7 @@ test("create, join, reload, reject reuse and sign in again", async ({
   });
   await other.getByText("退出登录").click();
   await expect(other.getByText("欢迎回来")).toBeVisible();
+  await expect(other).toHaveTitle("登录 · Table for Two");
   await other.getByRole("button", { name: "忘记密码？" }).click();
   await other.getByText("知道了").click();
   await other.goto("about:blank");
@@ -158,8 +166,10 @@ test("create, join, reload, reject reuse and sign in again", async ({
   await other.getByText("已核对，继续编辑本地版本").click();
   await expect(other.getByText("本机已暂存", { exact: true })).toBeVisible();
   await page.getByTitle("返回菜谱库").click();
+  await expect(page).toHaveTitle("菜谱库 · Table for Two");
   await page.locator(".row").click();
   await expect(page.locator(".ingredients").last()).toContainText("生抽 12ml");
+  await expect(page).toHaveTitle("洋葱炒鸡蛋 · Table for Two");
   await other.close();
   await page.getByTitle("返回菜谱库").click();
   await test.step("preview, confirm, download original and export", async () => {
