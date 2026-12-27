@@ -15,7 +15,7 @@ BASE = {
 }
 ADDITIONS = ("dish_favorites", "meals", "meal_items", "meal_photos", "wishes")
 WRITING = ("journal_entries", "item_photos")
-CURRENT = "007"
+CURRENT = "008"
 
 
 def schema(db):
@@ -25,19 +25,40 @@ def schema(db):
     if "alembic_version" not in tables:
         raise ValueError("Uninitialized database")
     versions = db.execute("SELECT version_num FROM alembic_version").fetchall()
-    if len(versions) != 1 or versions[0][0] not in ("003", "004", "005", "006", CURRENT):
+    if len(versions) != 1 or versions[0][0] not in (
+        "003",
+        "004",
+        "005",
+        "006",
+        "007",
+        CURRENT,
+    ):
         raise ValueError("Unsupported schema")
     revision = versions[0][0]
     expected = set(ADDITIONS) if revision != "003" else set()
     if not BASE <= tables or tables.intersection(ADDITIONS) != expected:
         raise ValueError("Schema mismatch")
     has_color = any(r[1] == "tone" for r in db.execute("PRAGMA table_info(tags)"))
-    if tables.intersection(WRITING) != (set(WRITING) if revision in ("006", CURRENT) else set()):
+    if tables.intersection(WRITING) != (
+        set(WRITING) if revision in ("006", "007", CURRENT) else set()
+    ):
         raise ValueError("Journal schema mismatch")
-    if has_color != (revision in ("005", "006", CURRENT)):
+    if has_color != (revision in ("005", "006", "007", CURRENT)):
         raise ValueError("Tag schema mismatch")
-    if ("avatar_presets" in tables) != (revision == CURRENT):
+    if ("avatar_presets" in tables) != (revision in ("007", CURRENT)):
         raise ValueError("Avatar schema mismatch")
+    if any(
+        r[1] == "menu_position" for r in db.execute("PRAGMA table_info(dishes)")
+    ) != (revision == CURRENT):
+        raise ValueError("Menu schema mismatch")
+    if (
+        revision == CURRENT
+        and db.execute("""
+        SELECT category_id FROM dishes GROUP BY category_id
+        HAVING min(menu_position)<>1 OR max(menu_position)<>count(*)
+        OR count(distinct menu_position)<>count(*) LIMIT 1""").fetchone()
+    ):
+        raise ValueError("Invalid menu positions")
     return revision
 
 
@@ -56,11 +77,15 @@ def validate_meals(db):
             SELECT 1 FROM wishes w JOIN meal_items i ON w.fulfilled_item_id=i.id
             WHERE i.is_actual=0 OR i.dish_id<>w.dish_id""",
     }
-    if schema(db) in ("006", CURRENT):
-        checks["writing"]="""SELECT 1 FROM journal_entries e JOIN meals m ON m.id=e.meal_id
+    if schema(db) in ("006", "007", CURRENT):
+        checks[
+            "writing"
+        ] = """SELECT 1 FROM journal_entries e JOIN meals m ON m.id=e.meal_id
         LEFT JOIN meal_items i ON i.id=e.item_id
         WHERE m.status!='completed' OR i.meal_id!=m.id"""
-        checks["dish photos"]="""SELECT 1 FROM item_photos p JOIN meal_items i ON i.id=p.item_id
+        checks[
+            "dish photos"
+        ] = """SELECT 1 FROM item_photos p JOIN meal_items i ON i.id=p.item_id
         JOIN meals m ON m.id=i.meal_id GROUP BY p.item_id
         HAVING m.status!='completed' OR min(p.position)!=0 OR max(p.position)!=count(*)-1"""
     for name, query in checks.items():

@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import Column, Integer, MetaData, func, select
+from sqlalchemy import Column, Integer, MetaData, func, literal_column, select
 
 from app.db.database import transaction
 from app.db.schema_002 import categories, dish_tags, dishes
@@ -191,9 +191,16 @@ def change(request, table, i, data):
                 if target == i:
                     raise Problem(422, "validation_failed", "请选择其他分类")
                 check(db, categories, target, data.target_rev)
-            count = db.execute(
-                stmt.where(dishes.c.category_id == i).values(category_id=target)
-            ).rowcount
+            ids = db.scalars(
+                select(dishes.c.id)
+                .where(dishes.c.category_id == i)
+                .order_by(literal_column("menu_position"), dishes.c.id)
+            ).all()
+            for dish_id in ids:
+                db.execute(
+                    stmt.where(dishes.c.id == dish_id).values(category_id=target)
+                )
+            count = len(ids)
         else:
             related = select(dish_tags.c.dish_id).where(dish_tags.c.tag_id == i)
             count = db.execute(stmt.where(dishes.c.id.in_(related))).rowcount

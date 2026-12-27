@@ -20,13 +20,14 @@ from app.serve import exclusive
 
 FORMAT = 1
 DATABASE = "family.sqlite3"
-RELEASE = "0.3.15"
+RELEASE = "0.4.0"
 BASE_COUNTS = ("users", "dishes", "recipes", "media", "recipe_imports")
 COUNT_TABLES = {
     "003": BASE_COUNTS,
     "004": BASE_COUNTS + ADDITIONS,
     "005": BASE_COUNTS + ADDITIONS,
     "006": BASE_COUNTS + ADDITIONS + WRITING,
+    "007": BASE_COUNTS + ADDITIONS + WRITING + ("avatar_presets",),
     CURRENT: BASE_COUNTS + ADDITIONS + WRITING + ("avatar_presets",),
 }
 
