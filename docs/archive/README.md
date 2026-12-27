@@ -25,6 +25,7 @@
 - [M05 食记](mobile/app-m05.md)
 - [M06 抽屉、许愿池与个人设置](mobile/app-m06.md)
 - [M07 · Android 0.3.11+34 正式版](mobile/app-m07.md)
+- [M08 家庭菜单、迁移与验收](mobile/menu-m08.md) · [开发说明](../development/menu.md)
 - [P01 首页切换和缓存验收](mobile/app-performance-p01.md)
 - [U01–U06 · Android 家庭更新](mobile/app-updates-u01-u06.md)
 - [U07 Android 后台更新与分架构下载](mobile/app-updates-u07.md)

@@ -56,6 +56,8 @@ flutter.bat run
 
 ## 4. 自动检查
 
+家庭菜单的测试入口、分组排序、缓存和兼容策略见[菜单开发说明](menu.md)。
+
 Playwright 在 18000 和 15173 端口启动独立测试服务，可与手动启动的 8000 和 5173 服务并行运行。默认使用已安装的 Chrome，安装了 Edge 时也可设置 BROWSER_CHANNEL 为 msedge。测试入口使用 Git for Windows 自带或 PATH 中的 OpenSSL 生成短期证书，仅测试浏览器信任该证书的公钥。测试数据库和证书位于 .local/e2e 的独立子目录，不改系统信任设置。
 
 ~~~powershell
