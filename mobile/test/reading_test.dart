@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:table_for_two/design/dish_picture.dart';
 import 'package:table_for_two/design/recipe_style.dart';
 import 'package:table_for_two/features/account/account_api.dart';
+import 'package:table_for_two/features/menu/favorites.dart';
 import 'package:table_for_two/features/recipes/appearance.dart';
 import 'package:table_for_two/features/recipes/library.dart';
 import 'package:table_for_two/features/recipes/recipes.dart';
@@ -132,6 +133,8 @@ void main() {
 
       await tap(find.text('洋葱炒鸡蛋'));
       await tap(find.textContaining('重试'));
+      expect(find.byType(FavoriteButton), findsNothing);
+      expect(find.byTooltip('阅读设置'), findsOneWidget);
       expect(find.text('主料'), findsOneWidget);
       expect(find.text('调料'), findsOneWidget);
       expect(find.text('能够均匀覆盖锅底'), findsOneWidget);
@@ -145,6 +148,10 @@ void main() {
       await tester.drag(list, const Offset(0, -325));
       await tester.pumpAndSettle();
       final before = tester.getTopLeft(find.text('调味')).dy;
+      expect(
+        find.descendant(of: find.byType(AppBar), matching: find.text('洋葱炒鸡蛋')),
+        findsOneWidget,
+      );
       expect(before, inInclusiveRange(0, 720));
       await tap(find.byTooltip('阅读设置'));
       await tap(find.text('现代极简'));

@@ -49,7 +49,15 @@ void main() {
     );
     await t.tap(find.text('食材用量'));
     await t.pumpAndSettle();
-    expect(find.textContaining('食材用量 ·'), findsOneWidget);
+    expect(find.text('食材用量'), findsNWidgets(2));
+    expect(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('洋葱炒鸡蛋'),
+      ),
+      findsOneWidget,
+    );
+    expect(t.getSize(find.byType(BottomSheet)).height, lessThanOrEqualTo(480));
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
     await t.tap(find.text('目录'));
@@ -65,6 +73,46 @@ void main() {
     await t.tap(find.byTooltip('标记第4步'));
     await t.pumpAndSettle();
     expect(find.text('第4步'), findsOneWidget);
+  });
+  testWidgets('checked prep stays legible and sources jump to the end', (
+    t,
+  ) async {
+    final recipe = Dish(
+      jsonDecode(File('../contracts/dish-detail.json').readAsStringSync()),
+    );
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: RecipeView(dish: recipe)),
+      ),
+    );
+    await t.tap(find.text('食材清单'));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(Checkbox).first);
+    await t.pumpAndSettle();
+    final tile = t.widget<CheckboxListTile>(
+      find.byType(CheckboxListTile).first,
+    );
+    expect(tile.value, isTrue);
+    expect(
+      (tile.title! as Text).style!.decoration,
+      isNot(TextDecoration.lineThrough),
+    );
+    expect(t.widget<Text>(find.text('调味')).style!.fontWeight, FontWeight.w700);
+    await t.tap(find.text('目录'));
+    await t.pumpAndSettle();
+    final target = find.descendant(
+      of: find.byType(BottomSheet),
+      matching: find.text('参考资料'),
+    );
+    await t.scrollUntilVisible(
+      target,
+      140,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await t.pumpAndSettle();
+    await t.tap(target);
+    await t.pumpAndSettle();
+    expect(find.byIcon(Icons.open_in_new).hitTestable(), findsOneWidget);
   });
   test('keep missing portions and distinguish similar amounts', () {
     final extra = supplementalAmounts({

@@ -155,49 +155,50 @@ void main() {
     expect(find.byTooltip('收藏洋葱炒鸡蛋'), findsNothing);
   });
 
-  testWidgets(
-    'menu shares confirmed favorites with recipe and keeps the preview on return',
-    (tester) async {
-      final api = MenuApi()..lost = true;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: RecipeLibrary(
-            api: api,
-            session: logged,
-            account: const Text('账号'),
-            onExpired: () async {},
-          ),
+  testWidgets('favorites stay in menu preview across a recipe round trip', (
+    tester,
+  ) async {
+    final api = MenuApi()..lost = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RecipeLibrary(
+          api: api,
+          session: logged,
+          account: const Text('账号'),
+          onExpired: () async {},
         ),
-      );
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> tap(Finder f) async {
+      await tester.tap(f);
       await tester.pumpAndSettle();
-      Future<void> tap(Finder f) async {
-        await tester.tap(f);
-        await tester.pumpAndSettle();
-      }
+    }
 
-      expect(find.text('今天想吃什么？'), findsOneWidget);
-      expect(find.byTooltip('选择洋葱炒鸡蛋'), findsNothing);
-      await tap(find.text('洋葱炒鸡蛋'));
-      await tap(find.byTooltip('收藏洋葱炒鸡蛋'));
-      expect(api.writes, 1);
-      expect(api.reads, 1);
-      expect(find.text('查看菜谱'), findsOneWidget);
-      await tap(find.text('查看菜谱'));
-      expect(find.text('菜单'), findsNothing);
-      await tap(find.byTooltip('取消收藏洋葱炒鸡蛋'));
-      expect(api.liked, false);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(find.text('查看菜谱'), findsOneWidget);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      await tap(find.text('菜谱'));
-      expect(find.text('我的菜谱'), findsOneWidget);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(find.text('今天想吃什么？'), findsOneWidget);
-    },
-  );
+    expect(find.text('今天想吃什么？'), findsOneWidget);
+    expect(find.byTooltip('选择洋葱炒鸡蛋'), findsNothing);
+    await tap(find.text('洋葱炒鸡蛋'));
+    await tap(find.byTooltip('收藏洋葱炒鸡蛋'));
+    expect(api.writes, 1);
+    expect(api.reads, 1);
+    expect(find.text('查看菜谱'), findsOneWidget);
+    await tap(find.text('查看菜谱'));
+    expect(find.text('菜单'), findsNothing);
+    expect(find.byType(FavoriteButton).hitTestable(), findsNothing);
+    expect(api.liked, true);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('查看菜谱'), findsOneWidget);
+    await tap(find.byTooltip('取消收藏洋葱炒鸡蛋'));
+    expect(api.liked, false);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tap(find.text('菜谱'));
+    expect(find.text('我的菜谱'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('今天想吃什么？'), findsOneWidget);
+  });
 
   testWidgets(
     'filters, category and appearance preserve a private draft and notes',

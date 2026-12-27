@@ -931,6 +931,9 @@ class _RecipeLibraryState extends State<RecipeLibrary>
   @override
   Widget build(BuildContext context) {
     final dish = selected;
+    final reader = dish == null
+        ? null
+        : readings.putIfAbsent((readingMeal?.id, dish.id), ReadingState.new);
     final theme = RecipeStyle.theme(display.theme);
     return Theme(
       data: theme,
@@ -1181,6 +1184,16 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                                       23 &&
                                   MediaQuery.sizeOf(context).width >= 335,
                             )
+                          : dish != null && readingMeal == null
+                          ? ValueListenableBuilder<bool>(
+                              valueListenable: reader!.compactTitle,
+                              builder: (_, compact, _) => Text(
+                                compact ? dish.name : '菜谱详情',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: style.heading(20),
+                              ),
+                            )
                           : readingMeal != null
                           ? Text(
                               '${readingMeal!.name} · ${readingMeal!.planned.length}道菜',
@@ -1211,18 +1224,16 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                               },
                             )
                           : Text(
-                              dish != null
-                                  ? '菜谱详情'
-                                  : (tab == 3
-                                        ? '食记'
-                                        : tab == 2
-                                        ? '餐桌'
-                                        : hasMenu
-                                        ? '菜谱'
-                                        : widget.session.household),
+                              (tab == 3
+                                  ? '食记'
+                                  : tab == 2
+                                  ? '餐桌'
+                                  : hasMenu
+                                  ? '菜谱'
+                                  : widget.session.household),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: style.heading(dish == null ? 26 : 20),
+                              style: style.heading(26),
                             ),
                       actions: [
                         if (showingMenu && hasWishes)
@@ -1283,7 +1294,6 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                             icon: const PenIcon('search', Icons.search),
                           )
                         else ...[
-                          if (dish != null) FavoriteButton(favorites, dish),
                           if (dish == null && hasTable)
                             IconButton(
                               tooltip: '搜索菜谱',
@@ -1410,10 +1420,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                                               ?.note,
                                           dish: dish,
                                           loadPhoto: repository.thumbnail,
-                                          reading: readings.putIfAbsent((
-                                            readingMeal?.id,
-                                            dish.id,
-                                          ), ReadingState.new),
+                                          reading: reader,
                                         ),
                                       ),
                                     ),
