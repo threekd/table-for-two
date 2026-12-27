@@ -51,7 +51,7 @@ onBeforeUnmount(() => {
     class="popup"
     :class="{ anchored: anchor, wide }"
     :aria-label="title"
-    @cancel.prevent="close()"
+    @cancel.prevent="close(true)"
     @click.self="close(true)"
   >
     <div class="pop-body">

@@ -87,8 +87,14 @@ export function useCatalog(list: Ref<Summary[]>) {
     },
     { immediate: true },
   );
+  const ranks = ref(new Map<string, number>());
   const ordered = computed(() =>
     [...matches.value].sort((a, b) => {
+      if (sort.value === "菜单顺序")
+        return (
+          (ranks.value.get(a.id) ?? Infinity) -
+          (ranks.value.get(b.id) ?? Infinity)
+        );
       if (sort.value === "最近编辑")
         return (
           (stamps.value.get(b.id) ?? b.updated_at).localeCompare(
@@ -120,6 +126,7 @@ export function useCatalog(list: Ref<Summary[]>) {
     filter,
     sort,
     limit,
+    ranks,
     ordered,
     shown,
     clear,

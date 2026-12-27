@@ -45,6 +45,8 @@ import ExchangePanel from "../exchange/ExchangePanel.vue";
 import "../exchange/exchange.css";
 import Popup from "./Popup.vue";
 import DishEntry from "./DishEntry.vue";
+import MenuOrder from "./MenuOrder.vue";
+import type { Workspace } from "./menuOrder";
 import Taxonomy from "./Taxonomy.vue";
 import Picker from "./Picker.vue";
 import { useCatalog, empty, affected, tint, type Change } from "./catalog";
@@ -77,11 +79,27 @@ const {
   sort,
   limit,
   batch,
+  ranks,
   ordered,
   shown,
   clear,
   resort,
 } = useCatalog(toRef(p, "list"));
+const managing = ref(false),
+  enabled = ref(false),
+  taxDirty = ref(false);
+function rank(w: Workspace) {
+  ranks.value = new Map(w.groups.flatMap((g) => g.ids).map((id, i) => [id, i]));
+}
+watch([sort, () => p.list], async () => {
+  if (sort.value === "菜单顺序")
+    try {
+      rank(await request<Workspace>("menu/order"));
+    } catch (e) {
+      sort.value = "最近编辑";
+      failure.value = (e as Error).message;
+    }
+});
 const incoming = ref(false),
   exporting = ref(false),
   fixed = ref<Summary[]>();
@@ -210,6 +228,7 @@ const detail = ref<Dish>(),
   preview = ref<Preview>(),
   quick = ref(false);
 function close() {
+  taxDirty.value = false;
   panel.value = "";
   failure.value = "";
   anchor.value = undefined;
@@ -232,7 +251,12 @@ function show(title: string, event?: Event, d?: Summary) {
         : (d?.tags.map((t) => t.id) ?? []);
 }
 function keydown(e: KeyboardEvent) {
-  if (!p.active || e.defaultPrevented || document.querySelector("dialog[open]"))
+  if (
+    managing.value ||
+    !p.active ||
+    e.defaultPrevented ||
+    document.querySelector("dialog[open]")
+  )
     return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
@@ -250,6 +274,9 @@ function resized() {
   mobile.value = false;
 }
 onMounted(() => {
+  request<{ features: string[] }>("instance")
+    .then((r) => (enabled.value = r.features.includes("menu_order")))
+    .catch(() => {});
   window.addEventListener("keydown", keydown);
   narrow.addEventListener("change", resized);
 });
@@ -393,7 +420,13 @@ function saveInfo(fields: Settings) {
 }
 </script>
 <template>
-  <div class="library" :class="{ fold, mobile }">
+  <MenuOrder
+    v-if="managing"
+    :profile="profile"
+    @close="managing = false"
+    @saved="rank"
+  />
+  <div v-else class="library" :class="{ fold, mobile }">
     <button
       v-if="mobile"
       class="shade"
@@ -661,8 +694,9 @@ function saveInfo(fields: Settings) {
       :wide="panel === '管理标签' || panel === '大图'"
       :busy="busy || savingTaxon"
       :dirty="
-        panel === '编辑标签' &&
-        choice.join() !== row?.tags.map((t) => t.id).join()
+        taxDirty ||
+        (panel === '编辑标签' &&
+          choice.join() !== row?.tags.map((t) => t.id).join())
       "
       @close="close"
     >
@@ -687,7 +721,13 @@ function saveInfo(fields: Settings) {
       >
       <template v-else-if="panel === '排序'"
         ><button
-          v-for="s in ['最近编辑', '最近创建', '菜名 A–Z', '菜名 Z–A']"
+          v-for="s in [
+            '最近编辑',
+            '最近创建',
+            '菜名 A–Z',
+            '菜名 Z–A',
+            ...(enabled ? ['菜单顺序'] : []),
+          ]"
           :key="s"
           @click="
             sort = s;
@@ -697,7 +737,16 @@ function saveInfo(fields: Settings) {
           "
         >
           {{ s }}<Check v-if="sort === s" /></button
-      ></template>
+        ><button
+          v-if="enabled"
+          @click="
+            close();
+            managing = true;
+          "
+        >
+          <ArrowUpDown />调整菜单顺序
+        </button></template
+      >
       <template v-else-if="panel === '筛选'">
         <label v-for="k in fields" :key="k" class="line"
           >{{ names[k][0]
@@ -722,6 +771,7 @@ function saveInfo(fields: Settings) {
       </template>
       <Taxonomy
         v-else-if="panel === '管理标签' || panel === '管理分类'"
+        @dirty="taxDirty = $event"
         :tags="panel === '管理标签'"
         :items="panel === '管理标签' ? options.tags : options.categories"
         :csrf="csrf"

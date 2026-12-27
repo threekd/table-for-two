@@ -1,6 +1,6 @@
 <script setup lang="ts">
 defineOptions({ name: "LibraryTaxonomy" });
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import {
   ArrowUp,
   ArrowDown,
@@ -14,6 +14,7 @@ import {
 } from "@lucide/vue";
 import { request } from "../account/api";
 import type { Taxon } from "../editor/types";
+import { useOrder } from "./menuOrder";
 import Popup from "./Popup.vue";
 import {
   frequent,
@@ -32,11 +33,43 @@ const props = defineProps<{
   active?: string;
 }>();
 const emit = defineEmits<{
+  dirty: [boolean];
   refresh: [];
   select: [string];
   manage: [];
   busy: [boolean];
 }>();
+const {
+  groups,
+  move: reorder,
+  dirty,
+  reset,
+  step,
+  undoStack,
+  redoStack,
+} = useOrder();
+watch(
+  () => props.items,
+  (v) => {
+    if (!dirty.value)
+      reset([
+        { category_id: null, order_version: "", ids: v.map((t) => t.id) },
+      ]);
+  },
+  { immediate: true },
+);
+watch(dirty, (v) => emit("dirty", v));
+async function commit() {
+  await run(async () => {
+    await request(
+      "categories/order",
+      "PUT",
+      { items: rows.value.map(({ id, rev }) => ({ id, rev })) },
+      props.csrf,
+    );
+    reset(groups.value);
+  });
+}
 const query = ref(""),
   name = ref(""),
   editing = ref<Taxon>(),
@@ -65,7 +98,9 @@ const rows = computed(() =>
         .sort(
           byName.value ? (a, b) => nameOrder.compare(a.name, b.name) : frequent,
         )
-    : props.items,
+    : dirty.value
+      ? groups.value[0].ids.map((id) => props.items.find((t) => t.id === id)!)
+      : props.items,
 );
 async function run(fn: () => Promise<void>) {
   if (busy.value) return;
@@ -127,18 +162,15 @@ function save(stay = false) {
   });
 }
 function move(id: string, to: number) {
-  const items = props.items.map(({ id, rev }) => ({ id, rev })),
+  const items = rows.value.map(({ id, rev }) => ({ id, rev })),
     from = items.findIndex((t) => t.id === id);
   menu.value = undefined;
   mark.value = -1;
   if (from < 0 || from === to || to < 0 || to >= items.length) return;
-  items.splice(to, 0, ...items.splice(from, 1));
-  run(async () => {
-    await request("categories/order", "PUT", { items }, props.csrf);
-  });
+  reorder(0, id, to);
 }
 function drop() {
-  const from = props.items.findIndex((t) => t.id === drag.value);
+  const from = rows.value.findIndex((t) => t.id === drag.value);
   if (mark.value >= 0)
     move(drag.value, mark.value - (from < mark.value ? 1 : 0));
   drag.value = "";
@@ -183,6 +215,7 @@ function remove() {
       >
       <button
         :disabled="busy || !!editing"
+        v-if="!dirty"
         :aria-label="'新增' + label"
         @click="edit()"
       >
@@ -190,6 +223,14 @@ function remove() {
       </button>
       <button v-if="sidebar" aria-label="管理分类" @click="emit('manage')">
         <Ellipsis />
+      </button>
+    </div>
+    <div v-if="!sidebar && !tags && (dirty || redoStack.length)" class="line">
+      <button :disabled="!undoStack.length || busy" @click="step()">撤销</button
+      ><button :disabled="!redoStack.length || busy" @click="step(true)">
+        重做</button
+      ><button class="accent" :disabled="!dirty || busy" @click="commit">
+        保存排序
       </button>
     </div>
     <div class="tax-scroll">
@@ -264,7 +305,7 @@ function remove() {
           @drop.prevent="drop"
         >
           <span
-            v-if="!tags"
+            v-if="!tags && !sidebar"
             class="grip"
             :draggable="!busy"
             @dragstart="
@@ -332,20 +373,29 @@ function remove() {
       title="分类操作"
       @close="menu = undefined"
     >
-      <button @click="edit(menu)"><Pencil />重命名</button>
-      <button
-        :disabled="items[0]?.id === menu.id"
-        @click="move(menu.id, items.findIndex((t) => t.id === menu?.id) - 1)"
-      >
-        <ArrowUp />上移
-      </button>
-      <button
-        :disabled="items.at(-1)?.id === menu.id"
-        @click="move(menu.id, items.findIndex((t) => t.id === menu?.id) + 1)"
-      >
-        <ArrowDown />下移
-      </button>
-      <button @click="ask(menu)"><Trash2 />删除分类</button>
+      <button v-if="!dirty" @click="edit(menu)"><Pencil />重命名</button>
+      <template v-if="!sidebar"
+        ><button :disabled="rows[0]?.id === menu.id" @click="move(menu.id, 0)">
+          置顶</button
+        ><button
+          :disabled="rows.at(-1)?.id === menu.id"
+          @click="move(menu.id, rows.length - 1)"
+        >
+          置底
+        </button>
+        <button
+          :disabled="rows[0]?.id === menu.id"
+          @click="move(menu.id, rows.findIndex((t) => t.id === menu?.id) - 1)"
+        >
+          <ArrowUp />上移
+        </button>
+        <button
+          :disabled="rows.at(-1)?.id === menu.id"
+          @click="move(menu.id, rows.findIndex((t) => t.id === menu?.id) + 1)"
+        >
+          <ArrowDown />下移
+        </button> </template
+      ><button v-if="!dirty" @click="ask(menu)"><Trash2 />删除分类</button>
     </Popup>
     <Popup
       v-if="removing"
