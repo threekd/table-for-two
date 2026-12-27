@@ -14,6 +14,8 @@ check(pairTest || project.findProperty("target")?.toString()?.endsWith("device_p
     "Build device_pair.dart with TFT_PAIR_TEST=1 to use its separate Android package."
 }
 
+check((System.getenv("TFT_M08") == "1") == (project.findProperty("target")?.toString()?.endsWith("m08_trial.dart") == true))
+
 android {
     namespace = "dev.tablefortwo.table_for_two"
     compileSdk = flutter.compileSdkVersion
@@ -40,6 +42,12 @@ android {
     }
 
     buildTypes {
+        if (System.getenv("TFT_M08") == "1") {
+            getByName("profile") {
+                applicationIdSuffix = ".m08"
+                signingConfig = signingConfigs.getByName("debug")
+            }
+        }
         if (project.findProperty("target")?.toString()?.endsWith("performance.dart") == true) {
             getByName("profile") {
                 applicationIdSuffix = ".p01"
