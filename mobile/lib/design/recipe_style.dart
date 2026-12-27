@@ -159,7 +159,9 @@ class Swash extends StatelessWidget {
   final Color color;
   final bool underline;
   final double? horizontalPadding;
+  final int? brush;
   const Swash({
+    this.brush,
     super.key,
     required this.color,
     required this.child,
@@ -193,7 +195,7 @@ class Swash extends StatelessWidget {
             heightFactor: underline ? 0.30 : 1,
             alignment: Alignment.bottomCenter,
             child: Image.asset(
-              '$artRoot/paper/$id.webp',
+              '$artRoot/paper/${brush ?? id}.webp',
               fit: BoxFit.fill,
               color: color,
               excludeFromSemantics: true,

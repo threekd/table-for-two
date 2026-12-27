@@ -63,8 +63,13 @@ void main() {
       final longer = find.text('今天想吃点清淡的');
       final original = t.getRect(meat);
       final other = t.getRect(longer);
+      expect(t.widget<Text>(meat).style!.fontFamily, 'MenuKai');
+      expect(t.widget<Text>(meat).style!.fontSize, 16);
+      expect(t.widget<Text>(meat).style!.fontWeight, FontWeight.w400);
+      expect(other.height, original.height * 2);
       expect(original.height, t.getSize(find.text('荤菜')).height);
       await tap(t, meat);
+      expect(t.widget<Text>(meat).style!.fontWeight, FontWeight.w600);
       expect(t.getRect(meat), original);
       expect(t.getRect(longer), other);
       await tap(t, longer);

@@ -683,9 +683,9 @@ class MenuPageState extends State<MenuPage> {
                   children: [
                     if (filtered || items.isNotEmpty || busy || failed) ...[
                       SizedBox(
-                        width: (MediaQuery.sizeOf(context).width * .21).clamp(
-                          66.0,
-                          90.0,
+                        width: (MediaQuery.sizeOf(context).width * .22).clamp(
+                          76.0,
+                          92.0,
                         ),
                         child: ListView.separated(
                           itemCount: categories.length,
@@ -696,10 +696,16 @@ class MenuPageState extends State<MenuPage> {
                             final title = Text(
                               entry.value,
                               textAlign: TextAlign.center,
-                              style: style.heading(
-                                MediaQuery.sizeOf(context).width < 350
-                                    ? 16
-                                    : 17,
+                              style: TextStyle(
+                                fontFamily: style.painted ? 'MenuKai' : null,
+                                fontSize: style.painted ? 16 : 15,
+                                height: 1.4,
+                                fontWeight: chosen
+                                    ? (style.painted
+                                          ? FontWeight.w600
+                                          : FontWeight.w500)
+                                    : FontWeight.w400,
+                                color: chosen ? style.ink : style.muted,
                               ),
                               maxLines:
                                   MediaQuery.textScalerOf(context).scale(16) >
@@ -716,7 +722,7 @@ class MenuPageState extends State<MenuPage> {
                                 child: Container(
                                   alignment: Alignment.center,
                                   constraints: const BoxConstraints(
-                                    minHeight: 58,
+                                    minHeight: 51,
                                   ),
                                   padding: const EdgeInsets.symmetric(
                                     vertical: 6,
@@ -731,12 +737,21 @@ class MenuPageState extends State<MenuPage> {
                                       child: Swash(
                                         key: ValueKey(chosen),
                                         color: chosen
-                                            ? style.accent
+                                            ? Color.lerp(
+                                                style.accent,
+                                                style.paper,
+                                                .15,
+                                              )!
                                             : Colors.transparent,
+                                        brush: style.painted ? 5 : null,
+                                        // Leave room for four full-width glyphs on narrow screens.
                                         horizontalPadding:
-                                            entry.value.characters.length >= 4
-                                            ? 0
-                                            : 8,
+                                            style.painted &&
+                                                MediaQuery.sizeOf(context)
+                                                        .width <
+                                                    355
+                                            ? 5
+                                            : 6,
                                         child: title,
                                       ),
                                     ),
@@ -749,7 +764,7 @@ class MenuPageState extends State<MenuPage> {
                       ),
                       VerticalDivider(
                         width: 1,
-                        color: style.rule.withValues(alpha: .18),
+                        color: style.rule.withValues(alpha: .12),
                       ),
                     ],
                     Expanded(
@@ -1025,39 +1040,44 @@ class _Rule extends StatelessWidget {
   final RecipeStyle style;
   final bool category;
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 12),
-    child: SizedBox(
-      height: 1,
-      child: style.painted
-          ? CustomPaint(painter: _Dash(style, category))
-          : Divider(color: style.rule),
-    ),
-  );
+  Widget build(BuildContext context) => category
+      ? Center(
+          child: SizedBox(
+            width: 36,
+            child: Divider(
+              height: 1,
+              thickness: 1,
+              color: style.painted
+                  ? style.rule.withValues(alpha: .32)
+                  : style.rule,
+            ),
+          ),
+        )
+      : Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: SizedBox(
+            height: 1,
+            child: style.painted
+                ? CustomPaint(painter: _Dash(style))
+                : Divider(color: style.rule),
+          ),
+        );
 }
 
 class _Dash extends CustomPainter {
-  _Dash(this.style, this.category);
+  _Dash(this.style);
   final RecipeStyle style;
-  final bool category;
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = category
-          ? style.ink.withValues(alpha: .85)
-          : style.rule.withValues(alpha: .5)
-      ..strokeWidth = category ? 1.3 : 1
+      ..color = style.rule.withValues(alpha: .5)
+      ..strokeWidth = 1
       ..strokeCap = StrokeCap.round;
-    for (double x = 0; x < size.width - 5; x += category ? 10 : 5) {
-      canvas.drawLine(
-        Offset(x, 0),
-        Offset(x + (category ? 5 : 0.6), category ? (x % 3 - 1) * .55 : 0),
-        paint,
-      );
+    for (double x = 0; x < size.width - 5; x += 5) {
+      canvas.drawLine(Offset(x, 0), Offset(x + .6, 0), paint);
     }
   }
 
   @override
-  bool shouldRepaint(_Dash old) =>
-      old.category != category || old.style != style;
+  bool shouldRepaint(_Dash old) => old.style != style;
 }

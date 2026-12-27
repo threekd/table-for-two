@@ -1,7 +1,7 @@
 name: table_for_two
 description: "Table for Two 家庭菜谱与餐桌"
 publish_to: 'none'
-version: 0.3.14+38
+version: 0.3.16+40
 
 environment:
   sdk: ^3.14.4
@@ -34,6 +34,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/fonts/OFL.txt
+    - assets/fonts/MenuKai-OFL.txt
     - assets/themes/journal/thumb/
     - assets/themes/journal/detail/
     - assets/themes/journal/empty/
@@ -42,6 +43,9 @@ flutter:
     - assets/themes/journal/brand/
 
   fonts:
+    - family: MenuKai
+      fonts:
+        - asset: assets/fonts/MenuKai-Regular.ttf
     - family: MaShanZheng
       fonts:
         - asset: assets/fonts/MaShanZheng-Regular.ttf

@@ -12,6 +12,9 @@ void main() {
     yield LicenseEntryWithLineBreaks([
       'Ma Shan Zheng',
     ], await rootBundle.loadString('assets/fonts/OFL.txt'));
+    yield LicenseEntryWithLineBreaks([
+      'Table Menu Kai (subset of LXGW WenKai)',
+    ], await rootBundle.loadString('assets/fonts/MenuKai-OFL.txt'));
   });
   runApp(const ProviderScope(child: MainApp()));
 }
