@@ -44,7 +44,7 @@ class ChangeTests(unittest.TestCase):
         for users, avatars in [(2, 0), (2, 1), (1, 0)]:
             with self.subTest(users=users, avatars=avatars):
                 launch.return_value = {
-                    "schema": "007",
+                    "schema": "008",
                     "counts": {"users": users, "media": 6, "avatar_presets": avatars},
                 }
                 if (users, avatars) == (2, 0):
