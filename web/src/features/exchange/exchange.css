@@ -344,11 +344,7 @@
 .x-review .preview :is(.tools, .paper-brand, h2) {
   display: none;
 }
-.x-review .paper summary {
-  font-size: 19px;
-  background: linear-gradient(transparent 45%, #ffebd8 45%);
-  width: fit-content;
-}
+
 .x-package {
   margin: 10px 0;
 }

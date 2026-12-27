@@ -134,6 +134,24 @@ test("create, join, reload, reject reuse and sign in again", async ({
   await expect(page.locator(".paper .step")).toHaveCount(
     preview.content.steps.length,
   );
+  const paper = page.locator(".paper");
+  await expect(paper.locator("summary mark")).toHaveText([
+    "食材清单",
+    "准备工作",
+    "制作步骤",
+    "专业贴士",
+  ]);
+  await expect(paper.locator("[data-block=ingredients]")).toContainText(
+    "12 项",
+  );
+  await expect(paper.locator(".ingredients small")).toHaveText(
+    "能够均匀覆盖锅底",
+  );
+  await expect(paper.locator(".step .amounts")).toHaveCount(0);
+  await page.screenshot({ path: "../.local/w04-ingredients.png" });
+  await paper.locator(".prep input").first().check();
+  await expect(paper.locator("[data-block=preparation]")).toContainText("1/3");
+  await paper.locator(".prep input").first().uncheck();
   await page.getByTitle("定位第 4 步").click();
   await page.screenshot({ path: "../.local/w04-editor.png" });
   const save = page.getByRole("button", { name: "保存", exact: true });
@@ -151,7 +169,10 @@ test("create, join, reload, reject reuse and sign in again", async ({
     .replace("生抽 15ml", "生抽 12ml");
   await page.keyboard.insertText(md);
   await expect(page.locator(".ingredients").last()).toContainText("生抽 12ml");
-  await expect(page.locator(".amounts")).toContainText("生抽 15ml");
+  await expect(paper.locator('[data-block="steps-3"]')).toContainText(
+    "生抽 15ml",
+  );
+  await expect(paper.locator(".step .amounts")).toHaveCount(0);
   await other.reload();
   await other.locator(".row").click();
   await expect(other.locator(".ingredients").last()).toContainText("生抽 15ml");

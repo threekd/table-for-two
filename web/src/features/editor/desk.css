@@ -249,23 +249,31 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
-.studio .paper {
-  background: repeating-linear-gradient(#fffaf4, #fffaf4 25px, #f3ede5 26px);
+@font-face {
+  font-family: RecipeChapters;
+  src: url("./journal/chapters.ttf") format("truetype");
+  font-display: swap;
+}
+.paper {
+  container-type: inline-size;
+  background: #fff7f5;
   max-width: 414px;
   line-height: 1.6;
-  font-size: 15px;
+  font-size: 16px;
   border: 1px solid #e1d6c9;
   border-radius: 11px;
   padding: 18px 19px;
-  color: #33271f;
+  color: #3b2019;
 }
-.studio .paper-brand {
+.paper .paper-brand {
   float: right;
   width: 67px;
   height: auto;
   margin-left: 6px;
 }
 .paper h2 {
+  display: flow-root;
+  font-family: KaiTi, STKaiti, serif;
   margin: 0;
   line-height: 1.45;
   font-size: 26px;
@@ -284,111 +292,168 @@
   margin: 13px 0 0;
 }
 .paper summary {
-  position: relative;
-  font-size: 19px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
   list-style: none;
-  background: none;
-  line-height: 1.5;
-  padding: 0 12px 0 8px;
-  margin-bottom: 5px;
-  isolation: isolate;
+  min-height: 44px;
+  font:
+    24px/1.3 RecipeChapters,
+    KaiTi,
+    serif;
 }
-.paper summary:before {
+.paper summary::-webkit-details-marker {
+  display: none;
+}
+.paper summary img {
+  width: 28px;
+  height: 28px;
+}
+.paper summary span {
+  font: 14px system-ui;
+  color: #775e56;
+  white-space: nowrap;
+}
+.paper summary svg {
+  width: 19px;
+  height: 19px;
+  flex: none;
+}
+.paper details[open] summary svg {
+  transform: rotate(180deg);
+}
+.paper mark {
+  color: inherit;
+  background: none;
+  position: relative;
+  isolation: isolate;
+  padding-inline: 4px;
+  margin-right: auto;
+}
+.paper mark:before {
   content: "";
   position: absolute;
-  inset: 3px 0 1px;
+  inset: 72% 0 -3px;
   z-index: -1;
-  background: linear-gradient(172deg, #f7cbb4ab, #ffe4d4);
-  border-radius: 55% 16% 45% 21% / 23% 51% 42% 76%;
-  transform: rotate(-1deg);
+  mask: url("./journal/underline.webp") center/100% 100% no-repeat;
+  background: var(--wash, #ffe695);
 }
-.paper summary:after {
-  content: "⌄";
-  display: inline-block;
-  font: 16px system-ui;
-  margin-left: 7px;
-  transform: rotate(-90deg);
+.paper [data-block="ingredients"] {
+  --wash: #daefc8;
 }
-.paper details[open] summary:after {
-  transform: none;
+.paper [data-block="steps"] {
+  --wash: #ffd6d2;
+}
+.paper [data-block="sources"] {
+  --wash: #e5d6f7;
 }
 .paper h4 {
-  margin: 4px 0 1px;
-  font-size: 16px;
+  margin: 14px 0 6px;
+  font-size: 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
-.paper h4 mark {
-  background: #e6edc9;
-  padding: 1px 8px;
-  border-radius: 9px 16px 12px 7px;
-}
-.paired {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-.paired > div + div {
-  border-left: 1px solid var(--line);
-  padding-left: 12px;
-}
-.paired .ingredients {
-  grid-template-columns: 1fr;
+.paper h4:before {
+  content: "";
+  width: 4px;
+  height: 18px;
+  flex: none;
+  border-radius: 3px;
+  background: #a6b780;
 }
 .paper .ingredients {
-  gap: 2px 16px;
+  display: grid;
+  gap: 0 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .ingredients > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 4px;
-  padding: 1px 5px;
-}
-.ingredients .long {
   grid-column: 1/-1;
-  display: block;
-}
-.ingredients b {
+  display: grid;
+  grid-template-columns: 46% 1fr;
+  gap: 6px;
+  padding: 4px 0;
+  line-height: 1.45;
+  border-bottom: 1px solid #99746929;
   font-variant-numeric: tabular-nums;
 }
-.prep,
-.source-link {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
+.ingredients > div:not(:has(span)) {
+  display: block;
 }
-.prep input {
-  accent-color: #bf481c;
+.ingredients small {
+  display: block;
+  color: #775e56;
+  font-size: 14px;
 }
+@container (min-width:304px) {
+  .ingredients > .compact {
+    grid-column: auto;
+    grid-template-columns: 42% 1fr;
+  }
+}
+.paper .prep,
+.paper .source-link,
 .paper .step {
-  border: 0;
-  padding: 6px 3px;
+  display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: 10px;
+  padding: 9px 0;
+}
+.paper .prep,
+.paper .step:not(:last-child) {
+  border-bottom: 1px solid #99746933;
+}
+.paper .prep input {
+  width: 18px;
+  height: 18px;
+  margin: 4px 4px 0;
+  flex: none;
+  accent-color: #798c57;
+  cursor: pointer;
+}
+.paper .prep input:checked + span {
+  color: #775e56;
+}
+.paper .source-link a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: inherit;
+  min-width: 0;
+}
+.paper .source-link a svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: #775e56;
 }
 .paper .step > div {
   flex: 1;
+  min-width: 0;
 }
 .paper .step > span {
-  font-size: 14px;
-  width: 21px;
-  height: 21px;
-  line-height: 19px;
+  display: grid;
+  place-items: center;
+  min-width: 29px;
+  height: 29px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid;
+  font-size: 15px;
+}
+.paper .step strong {
+  display: block;
+  font-size: 18px;
+  line-height: 1.4;
+  margin-bottom: 4px;
+  font-weight: 700;
 }
 .paper .amounts {
-  display: inline-flex;
-  margin: 0 0 0 5px;
-  gap: 3px;
-  vertical-align: middle;
-}
-.paper .amounts span {
-  padding: 0 7px;
-  font-size: 12px;
-  border-radius: 20px;
-  background: #ffedac;
-}
-.paper .amounts em {
-  font-weight: 600;
-  background: none;
-  padding: 0;
+  display: flex;
+  gap: 5px 10px;
+  flex-wrap: wrap;
+  margin: 4px 0;
 }
 .paper [data-source] {
   cursor: pointer;

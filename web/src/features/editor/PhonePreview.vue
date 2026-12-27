@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import type { Preview, Options } from "./types";
+import type { Preview, Options, Step } from "./types";
 import {
   Smartphone,
+  ChevronDown,
+  ExternalLink,
   Link2,
   Unlink,
   Maximize,
@@ -24,6 +26,57 @@ const p = defineProps<{
 }>();
 const emit = defineEmits<{ jump: [number]; pause: []; sync: []; expand: [] }>();
 const pane = ref<HTMLElement>();
+const checked = ref<number[]>([]);
+watch(
+  () => JSON.stringify([p.preview?.name, p.preview?.content.preparation]),
+  () => {
+    checked.value = [];
+  },
+);
+const count = computed(() =>
+  p.preview?.content.ingredient_groups.reduce(
+    (sum, g) => sum + g.items.length,
+    0,
+  ),
+);
+const groups = computed(() =>
+  p.preview?.content.ingredient_groups.map((group) => ({
+    title: group.title,
+    items: group.items.map(({ raw, name, amount }) => {
+      const norm = (s: string) => s.replace(/[\s\-：:]/g, "");
+      if (!name || !amount || norm(raw) !== norm(name + amount))
+        return { name: raw };
+      const match = amount.match(/^(.+?)\s*[（(]([^()（）]+)[）)]\s*$/);
+      const note =
+        match && (match[2].length > 6 || !/\d/.test(match[2]))
+          ? match[2]
+          : null;
+      const compact =
+        !["主料", "主材料", "主要食材", "主食材"].includes(group.title) &&
+        !match &&
+        name.length <= 3 &&
+        amount.length <= 7 &&
+        raw.length <= 10;
+      return { name, amount: note && match ? match[1] : amount, note, compact };
+    }),
+  })),
+);
+function supplemental(step: Step) {
+  const body = step.text.replace(/\s/g, "");
+  return step.amounts.filter((a) => {
+    const pair = (a.name + a.amount).replace(/\s/g, "");
+    const escaped = pair.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return (
+      !pair || !new RegExp(escaped + "(?=[，,、。；;：:）)！!?]|$)").test(body)
+    );
+  });
+}
+const steps = computed(() =>
+  p.preview?.content.steps.map((step) => ({
+    ...step,
+    amounts: supplemental(step),
+  })),
+);
 const info = computed(() =>
   [
     p.options?.categories.find((t) => t.id === p.fields?.category_id)?.name,
@@ -109,57 +162,62 @@ watch(
           </div></template
         >
         <details open v-if="preview.content.ingredient_groups.length">
-          <summary v-bind="attrs('ingredients')">食材清单</summary>
-          <div
-            class="groups"
-            :class="{
-              paired:
-                preview.content.ingredient_groups.length === 2 &&
-                preview.content.ingredient_groups.every(
-                  (g) =>
-                    g.items.length <= 5 &&
-                    g.items.every((t) => t.raw.length <= 12),
-                ),
-            }"
-          >
-            <div
-              v-for="(group, i) in preview.content.ingredient_groups"
-              :key="i"
-            >
-              <h4 v-bind="attrs('group-' + i)">
-                <mark>{{ group.title }}</mark>
-              </h4>
-              <div class="ingredients">
-                <div
-                  v-for="(item, j) in group.items"
-                  :key="j"
-                  v-bind="attrs('item-' + i + '-' + j)"
-                  :class="{ long: item.raw.length > 12 }"
+          <summary v-bind="attrs('ingredients')">
+            <img src="./journal/basket.svg" alt="" /><mark>食材清单</mark
+            ><span>{{ count }} 项</span><ChevronDown />
+          </summary>
+          <div v-for="(group, i) in groups" :key="i">
+            <h4 v-bind="attrs('group-' + i)">{{ group.title }}</h4>
+            <div class="ingredients">
+              <div
+                v-for="(item, j) in group.items"
+                :key="j"
+                v-bind="attrs('item-' + i + '-' + j)"
+                :class="{ compact: item.compact }"
+              >
+                <template v-if="item.amount"
+                  ><span>{{ item.name + " " }}</span
+                  ><span
+                    >{{ item.amount
+                    }}<small v-if="item.note">{{ item.note }}</small></span
+                  ></template
                 >
-                  {{ item.name }} <b>{{ item.amount }}</b>
-                </div>
+                <template v-else>{{ item.name }}</template>
               </div>
             </div>
           </div>
         </details>
         <details open v-if="preview.content.preparation.length">
-          <summary v-bind="attrs('preparation')">备菜</summary>
+          <summary v-bind="attrs('preparation')">
+            <img src="./journal/board.svg" alt="" /><mark>准备工作</mark
+            ><span
+              >{{ checked.length }}/{{
+                preview.content.preparation.length
+              }}</span
+            ><ChevronDown />
+          </summary>
           <div
             v-for="(s, i) in preview.content.preparation"
             :key="i"
             v-bind="attrs('preparation-' + i)"
             class="prep"
           >
-            <input type="checkbox" :aria-label="'备菜 ' + (i + 1)" /><span
-              >{{ s.title }} {{ s.text }}</span
-            >
+            <input
+              type="checkbox"
+              v-model="checked"
+              :value="i"
+              :aria-label="'备菜 ' + (i + 1)"
+            /><span>{{ s.title }} {{ s.text }}</span>
           </div>
         </details>
         <details open v-if="preview.content.steps.length">
-          <summary v-bind="attrs('steps')">做法</summary>
+          <summary v-bind="attrs('steps')">
+            <img src="./journal/pan.svg" alt="" /><mark>制作步骤</mark
+            ><span>{{ preview.content.steps.length }} 步</span><ChevronDown />
+          </summary>
           <div
             class="step"
-            v-for="(s, i) in preview.content.steps"
+            v-for="(s, i) in steps"
             :key="i"
             v-bind="attrs('steps-' + i)"
           >
@@ -168,7 +226,7 @@ watch(
               <strong v-if="s.title">{{ s.title }}</strong>
               <div v-if="s.amounts.length" class="amounts">
                 <span v-for="(a, k) in s.amounts" :key="k"
-                  >{{ a.name }} <em>{{ a.amount }}</em></span
+                  >{{ a.name }} {{ a.amount }}</span
                 >
               </div>
               <div class="prose">{{ s.text }}</div>
@@ -179,26 +237,16 @@ watch(
           </div>
         </details>
         <details open v-if="preview.content.tips.length">
-          <summary v-bind="attrs('tips')">小贴士</summary>
+          <summary v-bind="attrs('tips')">
+            <img src="./journal/bulb.svg" alt="" /><mark>专业贴士</mark
+            ><ChevronDown />
+          </summary>
           <div
             v-for="(tip, i) in preview.content.tips"
             :key="i"
             v-bind="attrs('tips-' + i)"
           >
             · {{ tip }}
-          </div>
-        </details>
-        <details open v-if="preview.content.sources.length">
-          <summary v-bind="attrs('sources')">参考资料</summary>
-          <div
-            v-for="(s, i) in preview.content.sources"
-            :key="i"
-            v-bind="attrs('sources-' + i)"
-            class="source-link"
-          >
-            <a :href="s.url" target="_blank" rel="noopener noreferrer"
-              >{{ s.title || s.url }} ↗</a
-            ><button v-if="editing" title="定位链接"><Pencil /></button>
           </div>
         </details>
         <div
@@ -209,6 +257,22 @@ watch(
           <h4>{{ s.title }}</h4>
           <div class="prose">{{ s.markdown }}</div>
         </div>
+        <details open v-if="preview.content.sources.length">
+          <summary v-bind="attrs('sources')">
+            <img src="./journal/link.svg" alt="" /><mark>参考资料</mark
+            ><ChevronDown />
+          </summary>
+          <div
+            v-for="(s, i) in preview.content.sources"
+            :key="i"
+            v-bind="attrs('sources-' + i)"
+            class="source-link"
+          >
+            <a :href="s.url" target="_blank" rel="noopener noreferrer"
+              ><Link2 />{{ s.title || s.url }}<ExternalLink /></a
+            ><button v-if="editing" title="定位链接"><Pencil /></button>
+          </div>
+        </details>
       </article>
       <p v-else>{{ status }}</p>
     </div>
