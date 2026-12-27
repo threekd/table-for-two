@@ -40,6 +40,11 @@ Widget writingSection(
             icon: const Icon(Icons.edit_outlined, size: 18),
             label: Text(mine == null ? '写$title' : '编辑$title'),
             onPressed: () async {
+              if (topic == 'rating' && item != null && api.ratings.enabled) {
+                final fresh = await _editScore(context, api, data, item);
+                if (context.mounted && fresh != null) changed(fresh);
+                return;
+              }
               final editor = WritingEditor(api, data.meal, item, topic, mine);
               final fresh = topic == 'diary'
                   ? await page<Memory>(

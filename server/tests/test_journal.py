@@ -208,3 +208,35 @@ def test_search_filters(dinner):
     assert p.post(PATH + "/corrections/commit", json=change).status_code == 200
     assert find(q="辣椒lesson")["matched"] == find(content="lesson")["matched"] == 0
     assert find(q="辣椒diary")["matched"] == 1
+
+
+def test_item_ratings(dinner):
+    web, headers, phone = dinner
+    result = phone.post(OPEN, json=actual(1, 2)).json()
+    one, two = [f"journal/1/items/{i['id']}/rating" for i in result["items"]]
+    base = dict(stars=3, body="ok")
+    new = dict(before=None, after=base)
+    assert phone.put(one, json=new).is_success
+    assert web.put(one, headers=headers, json=new).is_success
+    assert phone.put(two, json=new).is_success
+    assert phone.put(one, json=new).json()["meal"]["rev"] == 5
+    assert phone.put(
+        one, json=dict(before=base, after=dict(stars=4, body="ok"))
+    ).is_success
+    patch = dict(before=base, after=dict(stars=3, body="better"))
+    data = phone.put(one, json=patch).json()
+    assert data["meal"]["rev"] == 7
+    assert phone.put(one, json=patch).json()["meal"]["rev"] == 7
+    for after in (None, dict(stars=1, body="ok"), dict(stars=3, body="other")):
+        assert phone.put(one, json=dict(before=base, after=after)).status_code == 409
+    clear = dict(before=dict(stars=4, body="better"), after=None)
+    assert phone.put(one, json=clear).is_success
+    final = phone.put(one, json=clear).json()
+    assert final["meal"]["rev"] == 8
+    assert len(final["writing"]) == 2
+    assert sum(r["mine"] for r in final["writing"]) == 1
+    assert phone.put("journal/1/items/999/rating", json=new).status_code == 404
+    assert (
+        phone.put(one, json=dict(before=None, after=dict(stars=0, body=""))).status_code
+        == 422
+    )

@@ -1,9 +1,14 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../design/dish_picture.dart';
 import '../account/account_api.dart';
 import '../meals/meals.dart';
 import '../recipes/recipes.dart';
+
+part 'ratings.dart';
 
 class JournalCard {
   JournalCard(Json data)
@@ -23,7 +28,8 @@ class JournalCard {
 }
 
 class Journal {
-  const Journal(this.table, this.recipes);
+  Journal(this.table, this.recipes);
+  late final ratings = Ratings(this);
   final MealTable table;
   final RecipeRepository recipes;
   Future<Meal> detail(String id) async =>
@@ -175,19 +181,35 @@ Future<void> showOriginal(
   RecipeRepository repo,
   String id, {
   List<String>? gallery,
+  VoidCallback? manage,
 }) => showDialog<void>(
   context: context,
-  builder: (_) => _Gallery(repo, gallery ?? [id], id, full: true),
+  builder: (_) =>
+      _Gallery(repo, gallery ?? [id], id, full: true, manage: manage),
 );
 
 class Album extends StatelessWidget {
-  const Album(this.repo, this.ids, {super.key});
+  const Album(
+    this.repo,
+    this.ids, {
+    super.key,
+    this.ratio = 4 / 3,
+    this.manage,
+  });
+  final double ratio;
+  final VoidCallback? manage;
   final RecipeRepository repo;
   final List<String> ids;
   @override
   Widget build(BuildContext context) => AspectRatio(
-    aspectRatio: 4 / 3,
-    child: _Gallery(repo, ids, ids.first, key: ValueKey(ids.join(','))),
+    aspectRatio: ratio,
+    child: _Gallery(
+      repo,
+      ids,
+      ids.first,
+      manage: manage,
+      key: ValueKey(ids.join(',')),
+    ),
   );
 }
 
@@ -198,9 +220,11 @@ class _Gallery extends StatefulWidget {
     this.initial, {
     super.key,
     this.full = false,
+    this.manage,
   });
   final RecipeRepository repo;
   final List<String> ids;
+  final VoidCallback? manage;
   final String initial;
   final bool full;
   @override
@@ -232,8 +256,13 @@ class _GalleryState extends State<_Gallery> {
             final id = widget.ids[i];
             if (!full) {
               return InkWell(
-                onTap: () =>
-                    showOriginal(context, widget.repo, id, gallery: widget.ids),
+                onTap: () => showOriginal(
+                  context,
+                  widget.repo,
+                  id,
+                  gallery: widget.ids,
+                  manage: widget.manage,
+                ),
                 child: Snapshot(widget.repo, id),
               );
             }
@@ -242,16 +271,57 @@ class _GalleryState extends State<_Gallery> {
             });
           },
         ),
-        if (full)
+        if (full) ...[
           Align(
-            alignment: Alignment.topRight,
-            child: IconButton(
-              onPressed: () => Navigator.pop(context),
-              tooltip: '关闭原图',
-              icon: const Icon(Icons.close, color: Colors.white),
+            alignment: Alignment.topCenter,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                IconButton(
+                  onPressed: () => Navigator.pop(context),
+                  tooltip: '关闭原图',
+                  icon: const Icon(Icons.arrow_back, color: Colors.white),
+                ),
+                if (widget.ids.length > 1)
+                  photoBadge('${index + 1} / ${widget.ids.length}'),
+                if (widget.manage != null)
+                  PopupMenuButton<int>(
+                    icon: const Icon(Icons.more_horiz, color: Colors.white),
+                    onSelected: (_) {
+                      Navigator.pop(context);
+                      widget.manage!();
+                    },
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(value: 1, child: Text('管理合照')),
+                    ],
+                  )
+                else
+                  const SizedBox(width: 48),
+              ],
             ),
           ),
-        if (widget.ids.length > 1)
+          if (widget.ids.length > 1 && widget.ids.length <= 5)
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: IgnorePointer(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    for (var i = 0; i < widget.ids.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.all(5),
+                        child: Icon(
+                          Icons.circle,
+                          size: 8,
+                          color: i == index ? Colors.white : Colors.white38,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+        if (!full && widget.ids.length > 1)
           Positioned(
             right: 8,
             bottom: 8,

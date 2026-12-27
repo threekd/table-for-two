@@ -305,6 +305,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
       }
       if (!mounted || page != tab || !foreground) return;
       await table.refresh();
+      if (mounted && hasJournal) journal.ratings.checkPending();
       if (mounted &&
           foreground &&
           tab == page &&
@@ -327,6 +328,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
       timeline.currentState?.ifStale();
       return;
     }
+    if (hasJournal && resumed) journal.ratings.checkPending();
     if (resumed) {
       unawaited(table.refresh());
     } else {
@@ -561,6 +563,10 @@ class _RecipeLibraryState extends State<RecipeLibrary>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     if (hasTable) table.addListener(syncTable);
+    if (hasJournal && journal.ratings.enabled) {
+      journal.ratings.changed = recordChanged;
+      unawaited(journal.ratings.restore());
+    }
     restore();
     load();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -636,6 +642,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
     WidgetsBinding.instance.removeObserver(this);
     delay?.cancel();
     polling?.cancel();
+    if (hasJournal) journal.ratings.dispose();
     if (hasTable) table.dispose();
 
     updates.dispose();
@@ -1184,7 +1191,8 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                                       23 &&
                                   MediaQuery.sizeOf(context).width >= 335,
                             )
-                          : dish != null && readingMeal == null
+                          : dish != null &&
+                                (readingMeal == null || reason == '这餐已开饭')
                           ? ValueListenableBuilder<bool>(
                               valueListenable: reader!.compactTitle,
                               builder: (_, compact, _) => Text(
@@ -1356,17 +1364,13 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                               onPressed: acceptUpdate,
                               child: const Text('正文已更新 · 加载新版并重置本菜进度'),
                             ),
-                          if (dish != null && reason != null)
+                          if (dish != null &&
+                              reason != null &&
+                              reason != '这餐已开饭')
                             Wrap(
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 Text(reason!),
-                                if (hasJournal && reason == '这餐已开饭')
-                                  TextButton(
-                                    onPressed: () =>
-                                        showRecord(readingMeal!.id),
-                                    child: const Text('查看食记'),
-                                  ),
                                 TextButton(
                                   onPressed: () => load(id: dish.id),
                                   child: const Text('单独查阅'),
@@ -1378,6 +1382,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                               ],
                             )
                           else if (readingMeal != null &&
+                              reason == null &&
                               readingMeal!.planned.length > 1)
                             DishTabs(
                               items: readingMeal!.planned,
@@ -1461,6 +1466,16 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                           favorites: favorites,
                           toMenu: () => switchTab(1),
                           read: readMeal,
+                          served: hasJournal && journal.ratings.enabled
+                              ? (meal) => ServedTable(
+                                  key: ValueKey(meal.id),
+                                  api: journal,
+                                  meal: meal,
+                                  changed: recordChanged,
+                                  read: readHistory,
+                                  open: () => showRecord(meal.id),
+                                )
+                              : null,
                           journal: hasJournal
                               ? (m, photos) => fromTable(context, m, photos)
                               : null,

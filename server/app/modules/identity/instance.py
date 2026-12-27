@@ -40,6 +40,7 @@ def discover(request: Request) -> Instance:
             "meal_table",
             "meal_overview",
             "journal",
+            "item_ratings",
             "wishes",
         ],
         limits=Limits(

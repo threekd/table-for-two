@@ -25,7 +25,9 @@ class TablePage extends StatefulWidget {
     this.create,
     required this.read,
     this.journal,
+    this.served,
   });
+  final Widget Function(Meal)? served;
   final MealTable table;
   final Favorites favorites;
   final VoidCallback toMenu;
@@ -388,7 +390,9 @@ class _TablePageState extends State<TablePage> {
                             child: const Text('新建餐次'),
                           ),
                       ],
-                      if (meal != null) ...[
+                      if (meal != null && !meal.active && widget.served != null)
+                        widget.served!(meal)
+                      else if (meal != null) ...[
                         NotePaper(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -595,7 +599,10 @@ class _TablePageState extends State<TablePage> {
                 ),
               ),
             ),
-          if (meal != null && !meal.active && journal != null)
+          if (meal != null &&
+              !meal.active &&
+              widget.served == null &&
+              journal != null)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Row(
@@ -637,6 +644,7 @@ class _TablePageState extends State<TablePage> {
 
 class AddMenu extends StatefulWidget {
   const AddMenu({super.key, required this.table, required this.favorites});
+
   final MealTable table;
   final Favorites favorites;
   @override

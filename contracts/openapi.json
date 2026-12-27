@@ -3151,6 +3151,59 @@
         "title": "PublicMember",
         "type": "object"
       },
+      "Rating": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "maxLength": 2000,
+            "title": "Body",
+            "type": "string"
+          },
+          "stars": {
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Stars",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stars",
+          "body"
+        ],
+        "title": "Rating",
+        "type": "object"
+      },
+      "RatingChange": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rating"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rating"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "RatingChange",
+        "type": "object"
+      },
       "Recipe": {
         "properties": {
           "body_rev": {
@@ -6760,6 +6813,66 @@
           }
         },
         "summary": "Item Photos"
+      }
+    },
+    "/api/v1/journal/{meal_id}/items/{item_id}/rating": {
+      "put": {
+        "operationId": "save_rating_api_v1_journal__meal_id__items__item_id__rating_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meal_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Meal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,17}$",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RatingChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Save Rating"
       }
     },
     "/api/v1/journal/{meal_id}/writing": {

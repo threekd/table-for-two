@@ -24,7 +24,7 @@ from app.modules.media.routes import bind_images, detach
 from .completion import checked_ids, replace_photos, save_items, selection, update_meal
 from .completion import completed as require_done
 from .models import ActualItem, Day, Kind, Meal, MealPhotos
-from .read import contents, detail, paginate, today
+from .read import contents, detail, find, paginate, today
 from .routes import check_day
 
 router = APIRouter(prefix="/journal")
@@ -497,3 +497,63 @@ def summary(
                 for k, v in counts.most_common()
             ],
         }
+
+
+class Rating(Input):
+    stars: int = Field(ge=1, le=5)
+    body: str = Field(max_length=2000)
+
+
+class RatingChange(Input):
+    before: Rating | None
+    after: Rating | None
+
+
+def merged_rating(current, before, after):
+    """Compare only the author's edited fields, including absence on delete."""
+    if before == current or after == current:
+        return after
+    if current and before and after:
+        values = {}
+        for field in ("stars", "body"):
+            old, remote, local = (getattr(x, field) for x in (before, current, after))
+            if remote != old and local not in (old, remote):
+                break
+            values[field] = remote if local == old else local
+        else:
+            return Rating(**values)
+    raise Problem(409, "rating_conflict", "这条评价有新修改")
+
+
+@router.put("/{meal_id}/items/{item_id}/rating")
+def save_rating(
+    request: Request, meal_id: Id, item_id: Id, data: RatingChange
+) -> JournalDetail:
+    with transaction(request.app.state.engine, write=True) as db:
+        user, _, _ = check_session(request, db)
+        row = find(db, int(meal_id))
+        if row.status != "completed":
+            raise Problem(422, "invalid_state", "请先确认开饭")
+        check_item(db, row, item_id)
+        key = dict(
+            meal_id=row.id, author_id=user.id, item_id=int(item_id), topic="rating"
+        )
+        saved = db.execute(select(entries).filter_by(**key)).first()
+        current = Rating(stars=saved.stars, body=saved.body) if saved else None
+        if data.after:
+            data.after.body = data.after.body.strip()
+        result = merged_rating(current, data.before, data.after)
+        if current != result:
+            stamp = now()
+            if result is None:
+                db.execute(entries.delete().filter_by(**key))
+            else:
+                values = dict(updated_at=stamp, stars=result.stars, body=result.body)
+                if saved:
+                    db.execute(entries.update().filter_by(**key).values(**values))
+                else:
+                    db.execute(
+                        entries.insert().values(**key, **values, created_at=stamp)
+                    )
+            update_meal(db, row, user.id, stamp)
+        return full(db, user.id, row.id)

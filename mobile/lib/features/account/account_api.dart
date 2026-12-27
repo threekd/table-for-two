@@ -350,6 +350,7 @@ class AccountApi {
       'meal_table',
       'meal_overview',
       'journal',
+      'item_ratings',
       'wishes',
     };
     return values is List

@@ -121,6 +121,7 @@ Future<void> start(WidgetTester t, Records api) async {
           ...logged.features,
           'meal_table',
           'journal',
+          if (api is RatingRecords) 'item_ratings',
         }),
         account: const SizedBox(),
         onExpired: () async {},
@@ -181,7 +182,112 @@ class ExtendedRecords extends Records {
   }
 }
 
+class RatingRecords extends ExtendedRecords {
+  int saves = 0;
+  @override
+  Future<Json> call(
+    String origin,
+    String path, {
+    String method = 'POST',
+    Json? data,
+    Session? session,
+  }) async {
+    if (path.endsWith('/rating')) {
+      saves++;
+      expect(method, 'PUT');
+      final item = path.split('/')[3];
+      notes.removeWhere((r) => r['item_id'] == item && r['mine'] == true);
+      if (data!['after'] != null) {
+        notes.add({
+          'item_id': item,
+          'topic': 'rating',
+          'author': '我',
+          'mine': true,
+          ...data['after'] as Json,
+        });
+      }
+      record['rev']++;
+      if (lose) throw const AccountError('回执丢失');
+      return super.call(origin, 'journal/1');
+    }
+    return super.call(
+      origin,
+      path,
+      method: method,
+      data: data,
+      session: session,
+    );
+  }
+}
+
 void main() {
+  testWidgets(
+    'compact table keeps partner rating read only and protects inline draft',
+    (t) async {
+      final api = RatingRecords();
+      api.notes.add({
+        'mine': false,
+        'author': '家人',
+        'item_id': '1',
+        'topic': 'rating',
+        'stars': 3,
+        'body': '再辣点',
+      });
+      await start(t, api);
+      t.view.physicalSize = const Size(320, 670);
+      await tap(t, find.text('餐桌'));
+      expect(find.text('再辣点'), findsOneWidget);
+      await tap(t, find.text('评价').first);
+      await t.enterText(find.byType(TextField).last, '好吃');
+      await tap(t, find.text('评价').last);
+      await tap(t, find.text('继续编辑'));
+      await tap(t, find.byTooltip('炒蛋4 星'));
+      await tap(t, find.text('完成'));
+      expect(api.notes.first['stars'], 3);
+      expect(api.notes.last['stars'], 4);
+      expect(api.notes.last['body'], '好吃');
+      await tap(t, find.text('好吃'));
+      await tap(t, find.byTooltip('清除我的评价'));
+      await tap(t, find.text('清除'));
+      expect(api.notes.single['body'], '再辣点');
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'served table edits inline, keeps text and reconciles lost acknowledgement',
+    (t) async {
+      final api = RatingRecords();
+      await start(t, api);
+      await tap(t, find.text('餐桌'));
+      expect(find.text('已完成 ✓'), findsOneWidget);
+      await t.tap(find.byTooltip('炒蛋3 星'));
+      await t.pump(const Duration(milliseconds: 100));
+      await t.tap(find.byTooltip('炒蛋4 星'));
+      await t.pump(const Duration(milliseconds: 500));
+      await t.pumpAndSettle();
+      expect(api.saves, 1);
+      await tap(t, find.text('评价'));
+      expect(find.byType(BottomSheet), findsNothing);
+      await t.enterText(find.byType(TextField).last, '刚刚好');
+      await t.pumpAndSettle();
+      api.lose = true;
+      await tap(t, find.text('完成'));
+      expect(find.text('刚刚好'), findsOneWidget);
+      expect(api.notes.single['stars'], 4);
+      await tap(t, find.byTooltip('炒蛋5 星'));
+      await t.pump(const Duration(milliseconds: 500));
+      await t.pumpAndSettle();
+      expect(api.notes.single['body'], '刚刚好');
+      expect(api.notes.single['stars'], 5);
+      await tap(t, find.text('刚刚好'));
+      await t.enterText(find.byType(TextField).last, '不保存');
+      await tap(t, find.text('取消'));
+      await tap(t, find.text('放弃修改'));
+      expect(find.text('刚刚好'), findsOneWidget);
+    },
+  );
+
   testWidgets('keyword, range, clear and cancel keep previous state', (
     t,
   ) async {

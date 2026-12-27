@@ -175,18 +175,11 @@ class MealTable extends ChangeNotifier {
   Meal? current, target;
   String? cookingId;
   Meal? cooking;
-  String? cookingNotice;
   Iterable<Meal> get activeMeals =>
       [...todayMeals, ...earlier].where((m) => m.active);
-  String? _endedId, finishedId;
-  void dismissNotice() {
-    cookingNotice = null;
-    notifyListeners();
-  }
-
+  String? finishedId;
   void endCooking(String id) {
     if (cookingId != id) return;
-    _endedId = id;
     cookingId = null;
     cooking = null;
   }
@@ -279,7 +272,6 @@ class MealTable extends ChangeNotifier {
       if (detail.active) {
         cooking = detail;
         cookingId = detail.id;
-        cookingNotice = null;
       }
       notifyListeners();
     }
@@ -432,7 +424,7 @@ class MealTable extends ChangeNotifier {
         }
       }
       if (epoch != _epoch) return;
-      final prior = cookingId ?? _endedId;
+      final prior = cookingId;
       if (prior != null &&
           cookingId != null &&
           prior != id &&
@@ -465,16 +457,6 @@ class MealTable extends ChangeNotifier {
       lastRead = DateTime.now();
       cooking = kitchen;
       cookingId = kitchen?.id;
-      if (select != null) {
-        cookingNotice = null;
-      } else if (prior != null &&
-          prior != cookingId &&
-          !active.any((m) => m.id == prior)) {
-        cookingNotice = kitchen == null
-            ? '原餐次已结束，现显示全部菜谱'
-            : '原餐次已结束，已切换到${kitchen.name}';
-      }
-      _endedId = null;
       if (target != null && !active.any((m) => m.id == target!.id)) {
         target = null;
         if (draft.length > 0) notice = '原目标已结束，请为已选清单重新选餐';
@@ -519,8 +501,6 @@ class MealTable extends ChangeNotifier {
           if (result.active) {
             cookingId = result.id;
             cooking = result;
-            cookingNotice = null;
-            _endedId = null;
           }
         }
         if (submitted != null) {

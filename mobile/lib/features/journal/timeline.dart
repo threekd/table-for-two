@@ -16,6 +16,12 @@ import '../meals/photos.dart';
 import '../meals/meal_fields.dart';
 
 import '../account/account_api.dart';
+
+import 'dart:async';
+
+import 'package:flutter/services.dart' show HapticFeedback;
+part 'served.dart';
+part 'rating_ui.dart';
 part 'filters.dart';
 part 'memories.dart';
 part 'footprints.dart';

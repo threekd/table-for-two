@@ -287,8 +287,13 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('调味'), findsOneWidget);
       expect(checked(t), isTrue);
-      await tap(t, find.text('单独查阅'));
-      expect(checked(t), isFalse);
+      if (event == '开饭') {
+        expect(find.text('单独查阅'), findsNothing);
+        expect(find.textContaining('知道了'), findsNothing);
+      } else {
+        await tap(t, find.text('单独查阅'));
+        expect(checked(t), isFalse);
+      }
       await tap(t, find.byType(BackButton));
       if (event == '跳过') {
         await tap(t, find.text('查看菜谱'));

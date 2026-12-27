@@ -147,12 +147,11 @@ class CookingHeader extends StatelessWidget {
       children: [
         if (table.loading && table.lastRead == null) const DelayedBar(),
         if (table.error != null) TableRefreshError(table),
-        if (table.cookingNotice != null)
-          TextButton(
-            onPressed: () => table.dismissNotice(),
-            child: Text('${table.cookingNotice} · 知道了'),
-          ),
-        if (meal != null || table.error == null && !table.loading) ...[
+        if (meal != null ||
+            table.activeMeals.isNotEmpty ||
+            (table.todayMeals.isEmpty &&
+                table.error == null &&
+                !table.loading)) ...[
           Row(
             children: [
               const Expanded(
