@@ -281,6 +281,12 @@ def me(request: Request) -> Profile:
         return profile(request, db, user, proof)
 
 
+def end_web_session(response: Response):
+    response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="lax")
+    # Leave local drafts and preferences intact.
+    response.headers["Clear-Site-Data"] = '"cache"'
+
+
 @router.delete("/sessions/current", status_code=204)
 def logout(request: Request, response: Response):
     with transaction(request.app.state.engine, write=True) as db:
@@ -292,7 +298,7 @@ def logout(request: Request, response: Response):
             .values(revoked_at=stamp, updated_at=stamp)
         )
         if proof:
-            response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="lax")
+            end_web_session(response)
 
 
 class InviteOptions(Input):

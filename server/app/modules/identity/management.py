@@ -22,8 +22,8 @@ from .models import (
     Preset,
     Profile,
 )
-from .routes import check_session, issue, member, profile, valid_grant
-from .security import COOKIE, Problem, hasher, iso, now, public_write, verify_password
+from .routes import check_session, end_web_session, issue, member, profile, valid_grant
+from .security import Problem, hasher, iso, now, public_write, verify_password
 
 router = APIRouter()
 Limit = Annotated[int, Query(ge=1, le=100)]
@@ -196,7 +196,7 @@ def change_password(request: Request, response: Response, data: Change):
             raise Problem(401, "session_expired", "请重新登录")
         replace_password(db, user.id, hashed)
     if proof:
-        response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="lax")
+        end_web_session(response)
 
 
 @router.post("/password-resets/consume", status_code=204)

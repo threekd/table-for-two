@@ -7,8 +7,8 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / ".local/release-044"
-NAME = "table-for-two-0.4.4"
+OUT = ROOT / ".local/release-045"
+NAME = "table-for-two-0.4.5"
 
 
 def sha(path):
@@ -24,7 +24,7 @@ def main():
     image = OUT / f"{NAME}-linux-amd64.tar"
     with tarfile.open(image) as t:
         (entry,) = json.load(t.extractfile("manifest.json"))
-        if "table-for-two:0.4.4" not in entry["RepoTags"]:
+        if "table-for-two:0.4.5" not in entry["RepoTags"]:
             raise ValueError("Wrong image")
         raw = t.extractfile(entry["Config"]).read()
         config = json.loads(raw)
@@ -51,7 +51,7 @@ def main():
         "contracts/openapi.json",
     ]
     record = {
-        "release": "0.4.4",
+        "release": "0.4.5",
         "image_id": "sha256:" + hashlib.sha256(raw).hexdigest(),
         "api": 1,
         "schema": "009",

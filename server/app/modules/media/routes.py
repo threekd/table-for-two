@@ -55,23 +55,26 @@ def inspect(data):
         ) from None
 
 
-def referenced(db, i):
-    # Archived wishes still own their images.
-    return db.scalar(
-        select(
-            or_(
-                select(dishes.c.id)
-                .where(or_(dishes.c.cover_id == i, dishes.c.cutout_id == i))
-                .exists(),
-                select(users.c.id).where(users.c.avatar_id == i).exists(),
-                select(pictures.c.id).where(pictures.c.media_id == i).exists(),
-                select(meal_photos.c.meal_id)
-                .where(meal_photos.c.media_id == i)
-                .exists(),
-                select(wishes.c.id).where(wishes.c.image_id == i).exists(),
-            )
-        )
+def dish_reference(i):
+    return (
+        select(dishes.c.id)
+        .where(or_(dishes.c.cover_id == i, dishes.c.cutout_id == i))
+        .exists()
     )
+
+
+def personal_reference(i):
+    # Archived wishes still own their images.
+    return or_(
+        select(users.c.id).where(users.c.avatar_id == i).exists(),
+        select(pictures.c.id).where(pictures.c.media_id == i).exists(),
+        select(meal_photos.c.meal_id).where(meal_photos.c.media_id == i).exists(),
+        select(wishes.c.id).where(wishes.c.image_id == i).exists(),
+    )
+
+
+def referenced(db, i):
+    return db.scalar(select(or_(dish_reference(i), personal_reference(i))))
 
 
 def authorize(db, settings, i, user):
@@ -182,8 +185,13 @@ def content(
 ):
     settings = request.app.state.settings
     with transaction(request.app.state.engine) as db:
-        user, _, _ = check_session(request, db)
+        user, _, web_proof = check_session(request, db)
         row = authorize(db, settings, media_id, user.id)
+        # Replacing an image creates a new media ID and therefore a new URL.
+        if web_proof and db.scalar(
+            select(dish_reference(media_id) & ~personal_reference(media_id))
+        ):
+            request.state.cache_dish_image = True
     path = folder(settings) / row.storage_key
     mime = row.mime_type
     if variant == "thumbnail":

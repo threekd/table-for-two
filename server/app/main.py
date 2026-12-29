@@ -21,7 +21,7 @@ from app.modules.catalog.taxonomy import router as taxonomy
 from app.modules.identity.instance import router
 from app.modules.identity.management import router as management
 from app.modules.identity.routes import router as identity
-from app.modules.identity.security import Limiter, Problem, hasher, secret
+from app.modules.identity.security import COOKIE, Limiter, Problem, hasher, secret
 from app.modules.meals.completion import Confirmations
 from app.modules.meals.completion import router as completion
 from app.modules.meals.journal import router as journal
@@ -165,7 +165,18 @@ def create_app(settings: Settings) -> FastAPI:
             getattr(request.state, "error_code", "-"),
         )
         response.headers["X-Request-ID"] = request.state.request_id
-        response.headers["Cache-Control"] = "no-store"
+        if response.status_code == 200 and getattr(
+            request.state, "cache_dish_image", False
+        ):
+            response.headers["Cache-Control"] = "private, max-age=2592000"
+            response.headers.add_vary_header("Cookie, Authorization")
+        else:
+            response.headers["Cache-Control"] = "no-store"
+        if (
+            COOKIE in request.cookies
+            and getattr(request.state, "error_code", None) == "session_expired"
+        ):
+            response.headers["Clear-Site-Data"] = '"cache"'
         return response
 
     api.include_router(
@@ -183,7 +194,16 @@ def create_app(settings: Settings) -> FastAPI:
     api.include_router(
         exchange, prefix="/api/v1", responses={"default": {"model": Error}}
     )
-    for extra in (menu, taxonomy, pictures, meals, completion, journal, wishes, updates):
+    for extra in (
+        menu,
+        taxonomy,
+        pictures,
+        meals,
+        completion,
+        journal,
+        wishes,
+        updates,
+    ):
         api.include_router(
             extra, prefix="/api/v1", responses={"default": {"model": Error}}
         )

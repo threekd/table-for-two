@@ -262,7 +262,9 @@ def test_shared_media_lifetime(kitchen, monkeypatch):
         populate(db, image)
         # Even stale cleanup markers cannot override a live link.
         db.execute("UPDATE media SET unreferenced_at=1")
-    assert admin.get(url).content == raw
+    shared = admin.get(url)
+    assert shared.content == raw
+    assert shared.headers["cache-control"] == "no-store"
     attempt = {"markdown": "# 新菜", "cover_id": str(image)}
     assert admin.post("dishes", headers=headers, json=attempt).status_code == 404
     assert phone.post("dishes", json=attempt).status_code == 404

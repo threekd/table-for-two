@@ -84,6 +84,7 @@ def test_media(kitchen, tmp_path):
     cutout = upload(picture("RGBA", "PNG"), "?transparent=true").json()
     assert cutout["mime_type"] == "image/png"
     url = "media/" + cover["id"] + "/content"
+    assert w.get(url).headers["cache-control"] == "no-store"
     assert w.get("media/" + cover["id"]).json() == cover
     assert c.get("media/" + cover["id"]).status_code == 404
     assert w.get(url + "?variant=original").content == jpeg
@@ -101,17 +102,50 @@ def test_media(kitchen, tmp_path):
     )
     r = w.post("dishes", headers=h, json=data)
     assert r.status_code == 201 and r.json()["cover"] == cover
+    for src in (url, url + "?variant=original", f"media/{cutout['id']}/content"):
+        response = w.get(src)
+        assert response.headers["cache-control"] == "private, max-age=2592000"
+        assert {"cookie", "authorization"} <= set(
+            response.headers["vary"].lower().split(", ")
+        )
+    assert w.get("dishes").headers["cache-control"] == "no-store"
+    assert w.get(url + "?variant=invalid").headers["cache-control"] == "no-store"
     assert c.get("dishes").json()["items"][0]["cutout"] == cutout
     for t in (tmp_path / "kitchen.media").glob("*.webp"):
         t.unlink()
     thumb = c.get(url)
+    assert thumb.headers["cache-control"] == "no-store"
     assert thumb.headers["content-type"] == "image/webp"
     assert Image.open(BytesIO(thumb.content)).size == (480, 240)
     updated = c.put("dishes/1", json={**data, "rev": 1, "cover_id": None})
+    assert w.get(url).headers["cache-control"] == "no-store"
     assert updated.json()["recipe"]["body_rev"] == 1
     assert c.get(url).status_code == 404
     c.headers.clear()
     assert c.get(url + "?variant=original").status_code == 401
+    logout = w.delete("sessions/current", headers=h)
+    assert logout.headers["clear-site-data"] == '"cache"'
+    denied = w.get(f"media/{cutout['id']}/content")
+    assert denied.status_code == 401 and denied.headers["cache-control"] == "no-store"
+
+
+def test_web_cache_cleared_on_password_change_and_expired_session(kitchen):
+    web, headers, _ = kitchen
+    cookies = dict(web.cookies)
+    result = web.post(
+        "me/password",
+        headers=headers,
+        json={
+            "current_password": "password-for-tests",
+            "new_password": "new-password-for-tests",
+        },
+    )
+    assert result.status_code == 204
+    assert result.headers["clear-site-data"] == '"cache"'
+    web.cookies.update(cookies)
+    stale = web.get("dishes")
+    assert stale.status_code == 401
+    assert stale.headers["clear-site-data"] == '"cache"'
 
 
 def test_cleanup(kitchen, tmp_path, monkeypatch):

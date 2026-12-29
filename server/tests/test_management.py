@@ -35,7 +35,8 @@ def test_settings(kitchen):
         and user["username"] == "bob"
     )
     assert p.patch("me", json={"rev": 1, "nickname": "B"}).status_code == 409
-    assert c.get(f"media/{i}/content").is_success
+    avatar = c.get(f"media/{i}/content")
+    assert avatar.is_success and avatar.headers["cache-control"] == "no-store"
     assert (
         p.patch("me", json={"rev": 2, "avatar_id": None}).json()["member"]["avatar"]
         is None
