@@ -53,6 +53,30 @@ def test_shared_pool(dinner):
     )
 
 
+def test_pool_groups_before_pagination_and_keeps_creation_order(dinner):
+    _, _, p = dinner
+    for name in ("老愿望", "已做过", "新愿望", "最近做过"):
+        assert p.post("wishes", json={"name": name}).is_success
+    for identifier in (4, 2):
+        assert p.patch(
+            f"wishes/{identifier}",
+            json={"rev": 1, "state": "fulfilled", "fulfilled_date": "2020-01-01"},
+        ).is_success
+    assert p.patch(
+        "wishes/1", json={"rev": 1, "state": "learning", "note": "最后修改"}
+    ).is_success
+    for size in (1, 2, 3):
+        params = {"limit": size}
+        ids = []
+        while True:
+            page = p.get("wishes", params=params).json()
+            ids.extend(item["id"] for item in page["items"])
+            if not page["next_cursor"]:
+                break
+            params["cursor"] = page["next_cursor"]
+        assert ids == ["3", "1", "4", "2"]
+
+
 def test_wish_cover_and_duplicate(dinner):
     w, h, p = dinner
     image = str(picture(p)[0])

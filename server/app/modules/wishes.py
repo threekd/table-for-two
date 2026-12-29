@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, BeforeValidator, Field, field_validator, model_validator
-from sqlalchemy import select, tuple_
+from sqlalchemy import case, select, tuple_
 
 from app.db.database import transaction
 from app.db.schema_001 import media
@@ -189,12 +189,15 @@ def list_wishes(
         )
         if state:
             query = query.where(c.state == state)
-        scope = digest(repr(("wishes", user.id, state, archived)))[:16]
+        # Legacy learning wishes belong with the outstanding wishes.
+        outstanding = case((c.state == "fulfilled", 0), else_=1)
+        scope = digest(repr(("wishes-created", user.id, state, archived)))[:16]
         if cursor is not None:
             try:
-                prefix, stamp, identifier = cursor.split(".")
+                prefix, group, stamp, identifier = cursor.split(".")
                 if (
                     prefix != scope
+                    or group not in ("0", "1")
                     or not 0 <= int(stamp) < 2**63
                     or not 0 < int(identifier) < 2**63
                 ):
@@ -202,15 +205,20 @@ def list_wishes(
             except ValueError:
                 raise Problem(400, "invalid_cursor", "请刷新许愿池") from None
             query = query.where(
-                tuple_(c.updated_at, c.id) < (int(stamp), int(identifier))
+                tuple_(outstanding, c.created_at, c.id)
+                < (int(group), int(stamp), int(identifier))
             )
         rows = db.execute(
-            query.order_by(c.updated_at.desc(), c.id.desc()).limit(limit + 1)
+            query.order_by(outstanding.desc(), c.created_at.desc(), c.id.desc()).limit(
+                limit + 1
+            )
         ).all()
         marker = None
         if len(rows) > limit:
             rows = rows[:limit]
-            marker = f"{scope}.{rows[-1].updated_at}.{rows[-1].id}"
+            last = rows[-1]
+            rank = int(last.state != "fulfilled")
+            marker = f"{scope}.{rank}.{last.created_at}.{last.id}"
         return WishPage(items=project(db, rows, user.id), next_cursor=marker)
 
 

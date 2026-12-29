@@ -9,6 +9,7 @@ import 'menu_test.dart' show logged;
 
 class PoolApi extends Records {
   Json wish = {'id': '1', 'rev': 1, 'name': '想吃鸡蛋', 'state': 'pending'};
+  final extra = <Json>[];
   int created = 0;
   bool lostWish = false;
   @override
@@ -33,6 +34,7 @@ class PoolApi extends Records {
           if ((q['archived'] == 'true') == (wish['archived_at'] != null) &&
               (q['state'] == null || q['state'] == wish['state']))
             wish,
+          ...extra,
         ],
       };
     }
@@ -114,58 +116,83 @@ Future<void> pool(WidgetTester t) async {
 
 void main() {
   testWidgets(
-    'inline draft survives filter and archive and prompts on leaving',
+    'legacy wishes group with pending above fulfilled without filters',
     (t) async {
       final api = PoolApi();
+      api.wish['state'] = 'learning';
+      api.extra.add({
+        'id': '2',
+        'name': '鱼',
+        'state': 'fulfilled',
+        'rev': 1,
+        'fulfilled_date': '2026-01-01',
+      });
       await start(t, api);
       await pool(t);
-      await t.enterText(find.byType(TextField).first, '红烧茄子');
-      await tap(t, find.text('备注、链接和照片'));
-      await t.enterText(find.byType(TextField).at(1), '微辣');
-      await tap(t, find.text('收起补充信息'));
-      await tap(t, find.text('学习中'));
-      await tap(t, find.byTooltip('愿望更多'));
-      await tap(t, find.text('查看归档'));
-      await back(t);
-      expect(find.text('红烧茄子'), findsOneWidget);
-      await back(t);
-      expect(find.text('离开许愿？'), findsOneWidget);
-      await tap(t, find.text('取消'));
-      await tap(t, find.text('保存愿望'));
-      expect(api.created, 1);
-      expect(api.wish['note'], '微辣');
-      expect(find.text('红烧茄子'), findsOneWidget);
-      expect(
-        t.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '全部')).selected,
-        isTrue,
-      );
+      expect(find.byType(ChoiceChip), findsNothing);
+      expect(find.text('学习中'), findsNothing);
+      final positions = [
+        '待实现',
+        '想吃鸡蛋',
+        '已实现',
+        '鱼',
+      ].map((s) => t.getTopLeft(find.text(s)).dy).toList();
+      expect(positions, orderedEquals([...positions]..sort()));
+      await tap(t, find.text('想吃鸡蛋'));
+      expect(find.text('学习中'), findsNothing);
+      expect(find.text('标记已实现'), findsOneWidget);
       await t.pumpWidget(const SizedBox());
     },
   );
 
-  testWidgets('wish shortcut opens meal directly and preserves status filter', (
+  testWidgets('inline draft survives archive and prompts on leaving', (
     t,
   ) async {
     final api = PoolApi();
-    api.wish.addAll({
-      'state': 'fulfilled',
-      'fulfilled_date': '2026-01-01',
-      'meal_id': '1',
-      'fulfilled_item_id': '1',
-    });
     await start(t, api);
     await pool(t);
-    await tap(t, find.text('已实现'));
-    await tap(t, find.text('查看食记'));
-    expect(find.text('食记详情'), findsOneWidget);
+    await t.enterText(find.byType(TextField).first, '红烧茄子');
+    await tap(t, find.text('备注、链接和照片'));
+    await t.enterText(find.byType(TextField).at(1), '微辣');
+    await tap(t, find.text('收起补充信息'));
+    expect(find.text('学习中'), findsNothing);
+    await tap(t, find.byTooltip('愿望更多'));
+    await tap(t, find.text('查看归档'));
     await back(t);
-    expect(find.text('愿望详情'), findsNothing);
-    expect(
-      t.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '已实现')).selected,
-      isTrue,
-    );
+    expect(find.text('红烧茄子'), findsOneWidget);
+    await back(t);
+    expect(find.text('离开许愿？'), findsOneWidget);
+    await tap(t, find.text('取消'));
+    await tap(t, find.text('保存愿望'));
+    expect(api.created, 1);
+    expect(api.wish['note'], '微辣');
+    expect(find.text('红烧茄子'), findsOneWidget);
+    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.text('待实现'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'wish shortcut opens meal directly and returns to fulfilled group',
+    (t) async {
+      final api = PoolApi();
+      api.wish.addAll({
+        'state': 'fulfilled',
+        'fulfilled_date': '2026-01-01',
+        'meal_id': '1',
+        'fulfilled_item_id': '1',
+      });
+      await start(t, api);
+      await pool(t);
+      expect(find.text('待实现'), findsNothing);
+      await tap(t, find.text('查看食记'));
+      expect(find.text('食记详情'), findsOneWidget);
+      await back(t);
+      expect(find.text('愿望详情'), findsNothing);
+      expect(find.text('已实现'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets('narrow wish notes handle long text and archive navigation', (
     t,
@@ -285,7 +312,7 @@ void main() {
     await start(t, api);
     await pool(t);
     await tap(t, find.text('想吃鸡蛋'));
-    await tap(t, find.text('已实现'));
+    await tap(t, find.text('标记已实现'));
     await tap(t, find.text('关联食记'));
     await tap(t, find.text('2026-01-01 · 晚餐'));
     await tap(t, find.text('炒蛋'));
@@ -307,7 +334,7 @@ void main() {
       await start(t, api);
       await pool(t);
       await tap(t, find.text('想吃鸡蛋'));
-      await tap(t, find.text('学习中'));
+      expect(find.text('学习中'), findsNothing);
       await tap(t, find.text('创建下架菜品'));
       await tap(t, find.text('创建并关联'));
       await tap(t, find.text('关联已有菜品'));
@@ -317,7 +344,7 @@ void main() {
       await tap(t, find.text('查看归档'));
       await tap(t, find.text('想吃鸡蛋'));
       await tap(t, find.text('恢复愿望'));
-      expect(api.wish['state'], 'learning');
+      expect(api.wish['state'], 'pending');
       expect(api.wish['archived_at'], isNull);
       await t.pumpWidget(const SizedBox());
     },

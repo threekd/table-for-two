@@ -19,7 +19,7 @@ class WishPool extends StatefulWidget {
 
 class _WishPoolState extends State<WishPool> with WidgetsBindingObserver {
   final records = <String, Wish>{};
-  String? state, cursor, error;
+  String? cursor, error;
   bool get archived => widget.archived;
   bool loading = false;
   int version = 0;
@@ -46,21 +46,16 @@ class _WishPoolState extends State<WishPool> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> load({bool more = false, bool reset = false}) async {
+  Future<void> load({bool more = false}) async {
     final current = ++version;
 
     setState(() {
       loading = true;
       error = null;
-      if (reset) {
-        records.clear();
-        cursor = null;
-      }
     });
     try {
       final batch = await widget.api.page(
         archived: archived,
-        state: state,
         cursor: more ? cursor : null,
       );
       if (!mounted || current != version) return;
@@ -77,15 +72,12 @@ class _WishPoolState extends State<WishPool> with WidgetsBindingObserver {
   }
 
   void created(Wish wish) {
-    final previous = state == null ? Map.of(records) : <String, Wish>{};
-    state = null;
     if (scroll.hasClients) scroll.jumpTo(0);
-    previous.remove(wish.id);
+    final previous = Map.of(records)..remove(wish.id);
     records
       ..clear()
       ..[wish.id] = wish
       ..addAll(previous);
-    cursor = null;
     feedbackNote(context, '已放入许愿池', face: 2);
     load();
   }
@@ -114,6 +106,10 @@ class _WishPoolState extends State<WishPool> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final style = RecipeStyle.of(context);
+    final groups = <String, List<Wish>>{};
+    for (final wish in records.values) {
+      (groups[wish.state] ??= []).add(wish);
+    }
     return Scaffold(
       appBar: AppBar(
         centerTitle: true,
@@ -162,32 +158,6 @@ class _WishPoolState extends State<WishPool> with WidgetsBindingObserver {
                       child: PaperTitle('许愿池'),
                     ),
                   ],
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Row(
-                      spacing: 6,
-                      children: [
-                        for (final e in <String?, String>{
-                          null: '全部',
-                          ...states,
-                        }.entries)
-                          ChoiceChip(
-                            label: Text(e.value),
-                            shape: const StadiumBorder(),
-                            selectedColor: style.accent,
-                            showCheckmark: false,
-                            selected: state == e.key,
-                            onSelected: (_) {
-                              state = e.key;
-                              load(reset: true);
-                            },
-                          ),
-                      ],
-                    ),
-                  ),
-                  const PaperRule(),
-
                   if (loading) const DelayedBar(),
                   if (error != null)
                     TextButton(onPressed: load, child: Text('$error · 重试')),
@@ -199,24 +169,42 @@ class _WishPoolState extends State<WishPool> with WidgetsBindingObserver {
                           const Scene(7, width: 155),
                           const SizedBox(height: 12),
                           Text(
-                            archived
-                                ? '还没有归档愿望'
-                                : state == null
-                                ? '想吃的下一道菜，先记在这里'
-                                : '没有这类愿望',
+                            archived ? '还没有归档愿望' : '想吃的下一道菜，先记在这里',
                             textAlign: TextAlign.center,
                           ),
                         ],
                       ),
                     ),
-                  for (final w in records.values)
-                    _WishNote(
-                      key: ValueKey(w.id),
-                      wish: w,
-                      api: widget.api,
-                      onOpen: () => open(w),
-                      onShortcut: () => shortcut(w),
-                    ),
+                  for (final section in states.entries)
+                    if (groups.containsKey(section.key)) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(top: 14, bottom: 8),
+                        child: Row(
+                          children: [
+                            Swash(
+                              color: section.key == 'fulfilled'
+                                  ? style.portion
+                                  : style.marker,
+                              underline: true,
+                              child: Text(
+                                section.value,
+                                style: style.heading(19),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            const Expanded(child: PaperRule()),
+                          ],
+                        ),
+                      ),
+                      for (final w in groups[section.key]!)
+                        _WishNote(
+                          key: ValueKey(w.id),
+                          wish: w,
+                          api: widget.api,
+                          onOpen: () => open(w),
+                          onShortcut: () => shortcut(w),
+                        ),
+                    ],
                   if (cursor != null)
                     TextButton(
                       onPressed: loading ? null : () => load(more: true),
@@ -248,7 +236,6 @@ class _WishNote extends StatelessWidget {
   Widget build(BuildContext context) {
     final style = RecipeStyle.of(context);
     final shade = switch (wish.state) {
-      'learning' => style.accent,
       'fulfilled' => style.portion,
       _ => style.marker,
     };
@@ -292,11 +279,13 @@ class _WishNote extends StatelessWidget {
                                 maxLines: 3,
                                 overflow: TextOverflow.ellipsis,
                               ),
-                              const SizedBox(height: 6),
-                              Text(
-                                wish.label,
-                                style: TextStyle(color: style.muted),
-                              ),
+                              if (wish.date != null) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  '实现于 ${wish.date}',
+                                  style: TextStyle(color: style.muted),
+                                ),
+                              ],
                             ],
                           ),
                         ),

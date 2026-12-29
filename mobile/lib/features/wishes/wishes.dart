@@ -4,14 +4,14 @@ import '../account/account_api.dart';
 import '../journal/records.dart';
 import '../recipes/recipes.dart';
 
-const states = {'pending': '待实现', 'learning': '学习中', 'fulfilled': '已实现'};
+const states = {'pending': '待实现', 'fulfilled': '已实现'};
 
 class Wish {
   Wish(Json data)
     : id = data['id'],
       rev = data['rev'],
       name = data['name'],
-      state = data['state'],
+      state = data['state'] == 'learning' ? 'pending' : data['state'],
       archived = data['archived_at'] != null,
       note = data['note'],
       url = data['source_url'],
@@ -61,18 +61,13 @@ class Wishes {
     ))['wish'],
   );
   Future<({List<Wish> items, String? next})> page({
-    String? state,
     bool archived = false,
     String? cursor,
   }) async {
     final result = await request(
       Uri(
         path: 'wishes',
-        queryParameters: {
-          'state': ?state,
-          'archived': '$archived',
-          'cursor': ?cursor,
-        },
+        queryParameters: {'archived': '$archived', 'cursor': ?cursor},
       ).toString(),
     );
     return (

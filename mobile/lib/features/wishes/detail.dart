@@ -181,17 +181,11 @@ class _WishDetailState extends State<WishDetail> {
     }
   }
 
-  Future<void> progress(String next) async {
-    if (next == wish.state) return;
-    if (next == 'fulfilled') {
-      await fulfill();
-      return;
+  Future<void> undoFulfillment() async {
+    if (await ask(context, '取消实现？', '将清除实现日期和食记链接，保留关联菜品。', '确认取消实现') &&
+        mounted) {
+      await change({'state': 'pending'});
     }
-    if (wish.state == 'fulfilled' &&
-        !await ask(context, '取消实现？', '将清除实现日期和食记链接，保留关联菜品。', '确认取消实现')) {
-      return;
-    }
-    if (mounted) await change({'state': next});
   }
 
   Future<void> linkMeal() async {
@@ -364,18 +358,11 @@ class _WishDetailState extends State<WishDetail> {
                               ),
                             ),
                           const SizedBox(height: 12),
-                          Text('愿望进度', style: style.heading(19)),
-                          Wrap(
-                            spacing: 6,
-                            children: [
-                              for (final e in states.entries)
-                                ChoiceChip(
-                                  label: Text(e.value),
-                                  selected: wish.state == e.key,
-                                  onSelected: (_) => progress(e.key),
-                                ),
-                            ],
-                          ),
+                          if (!done)
+                            FilledButton(
+                              onPressed: fulfill,
+                              child: const Text('标记已实现'),
+                            ),
                           const SizedBox(height: 12),
                           const PaperRule(),
                           const SizedBox(height: 14),
@@ -447,6 +434,10 @@ class _WishDetailState extends State<WishDetail> {
                             OutlinedButton(
                               onPressed: fulfill,
                               child: const Text('修改实现记录'),
+                            ),
+                            TextButton(
+                              onPressed: undoFulfillment,
+                              child: const Text('移回待实现'),
                             ),
                           ],
                           const SizedBox(height: 18),

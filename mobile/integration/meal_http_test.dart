@@ -108,10 +108,7 @@ void main() {
         isA<AccountError>().having((e) => e.relatedIds, 'duplicate', ['1']),
       ),
     );
-    final learning = await memberA.change(wish, {
-      'dish_id': '1',
-      'state': 'learning',
-    });
+    final linked = await memberA.change(wish, {'dish_id': '1'});
     final next = await a.create(
       Creation({
         'kind': 'lunch',
@@ -164,12 +161,13 @@ void main() {
       ],
     };
     final memberB = Wishes(journal, (_) async {}, (_) async {});
-    expect(
-      (await memberB.page(state: 'learning')).items.single.id,
-      learning.id,
+    final shared = (await memberB.page()).items.singleWhere(
+      (w) => w.id == linked.id,
     );
+    expect(shared.state, 'pending');
+    expect(shared.dish?.id, '1');
     final stale = await journal.preview(bare, data);
-    final fulfilled = await memberA.change(learning, {
+    final fulfilled = await memberA.change(linked, {
       'state': 'fulfilled',
       'fulfilled_item_id': bare.items.last.id,
     });
