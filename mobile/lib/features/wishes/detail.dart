@@ -381,9 +381,13 @@ class _WishDetailState extends State<WishDetail> {
                             ListTile(
                               contentPadding: EdgeInsets.zero,
                               title: Text(d.name, style: style.heading(20)),
-                              subtitle: Text(
-                                d.hasSteps ? '查看菜谱' : '待补充菜谱 · 请在 Web 端整理',
-                              ),
+                              subtitle: d.simple
+                                  ? null
+                                  : Text(
+                                      d.hasSteps
+                                          ? '查看菜谱'
+                                          : '待补充菜谱 · 请在 Web 端整理',
+                                    ),
                               onTap: d.hasSteps
                                   ? () async {
                                       await api.read(d.id);

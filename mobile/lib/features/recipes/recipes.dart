@@ -13,7 +13,7 @@ class Dish {
   final String? categoryId;
   final List<String> allIngredients;
   final Set<String> tagIds;
-  final bool hasSteps, listed;
+  final bool hasSteps, listed, simple;
   final bool? favorite;
   final List<String> ingredients;
   final Json? content;
@@ -44,6 +44,7 @@ class Dish {
       bodyRev = data['recipe']?['body_rev'] ?? 0,
       name = data['name'],
       rev = data['rev'],
+      simple = data['is_simple'] == true,
       hasSteps = data['has_steps'],
       listed = data['is_listed'] != false,
       ingredients = (data['main_ingredients'] as List).cast<String>(),

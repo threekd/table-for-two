@@ -193,7 +193,9 @@ class _TablePageState extends State<TablePage> {
         final m = meal!;
         return InkWell(
           key: ValueKey(item.id),
-          onTap: m.active && !omitted ? () => read(m, item.dishId) : null,
+          onTap: m.active && !omitted && !item.simple
+              ? () => read(m, item.dishId)
+              : null,
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 9),
             child: Row(
@@ -244,9 +246,10 @@ class _TablePageState extends State<TablePage> {
                   else
                     TableMore<int>(
                       tooltip: '编辑${item.name}',
-                      choices: const [
+                      choices: [
                         (0, 'edit', Icons.edit_outlined, '口味备注'),
-                        (1, 'book', Icons.menu_book_outlined, '查看菜谱'),
+                        if (!item.simple)
+                          (1, 'book', Icons.menu_book_outlined, '查看菜谱'),
                         (2, 'remove', Icons.remove_circle_outline, '本次不做'),
                       ],
                       onSelected: (v) {
@@ -537,7 +540,9 @@ class _TablePageState extends State<TablePage> {
                                         meal.items.isEmpty ? '去选菜' : '继续加菜',
                                       ),
                                     ),
-                                    if (meal.items.any((i) => !i.skipped))
+                                    if (meal.items.any(
+                                      (i) => !i.skipped && !i.simple,
+                                    ))
                                       TextButton.icon(
                                         onPressed: () => read(meal, null),
                                         icon: const PenIcon(

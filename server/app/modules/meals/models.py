@@ -46,6 +46,8 @@ class MealSummary(BaseModel):
     created_at: str
     updated_at: str
     completed_at: str | None
+    recipe_count: int
+    recipe_names: list[str]
     item_count: int
     skipped_count: int
     dish_names: list[str]
@@ -65,6 +67,7 @@ class MealItem(BaseModel):
     is_skipped: bool
     is_actual: bool
     is_listed: bool
+    is_simple: bool
     has_steps: bool
     cover: Media | None
     cutout: Media | None

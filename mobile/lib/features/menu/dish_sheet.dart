@@ -150,22 +150,23 @@ class DishSheet extends StatelessWidget {
           const PaperRule(),
           if (failure != null)
             Notice('$failure · 重试', () => Navigator.pop(context, true)),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: onHistory == null
-                ? const PenIcon('book', Icons.menu_book_outlined)
-                : const PenIcon('journal', Icons.history),
-            title: Text(
-              onHistory != null
-                  ? '查看本菜食记'
-                  : dish.hasSteps
-                  ? '查看菜谱'
-                  : '菜谱待完善',
-              style: s.heading(18),
+          if (onHistory != null || !dish.simple)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: onHistory == null
+                  ? const PenIcon('book', Icons.menu_book_outlined)
+                  : const PenIcon('journal', Icons.history),
+              title: Text(
+                onHistory != null
+                    ? '查看本菜食记'
+                    : dish.hasSteps
+                    ? '查看菜谱'
+                    : '菜谱待完善',
+                style: s.heading(18),
+              ),
+              trailing: const PenIcon('right', Icons.chevron_right, size: 19),
+              onTap: onHistory ?? () => Navigator.pop(context, true),
             ),
-            trailing: const PenIcon('right', Icons.chevron_right, size: 19),
-            onTap: onHistory ?? () => Navigator.pop(context, true),
-          ),
         ],
       ),
       footer: draft == null

@@ -428,10 +428,11 @@ class _DishMemoryState extends State<DishMemory> {
       appBar: AppBar(
         title: PaperTitle(i.name),
         actions: [
-          TextButton(
-            onPressed: () => widget.read(i),
-            child: const Text('查看菜谱'),
-          ),
+          if (!i.simple)
+            TextButton(
+              onPressed: () => widget.read(i),
+              child: const Text('查看菜谱'),
+            ),
         ],
       ),
       body: SafeArea(

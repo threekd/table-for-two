@@ -791,6 +791,10 @@
             "title": "Is Listed",
             "type": "boolean"
           },
+          "is_simple": {
+            "title": "Is Simple",
+            "type": "boolean"
+          },
           "main_ingredients": {
             "items": {
               "type": "string"
@@ -840,6 +844,7 @@
           }
         },
         "required": [
+          "is_simple",
           "is_favorite",
           "id",
           "rev",
@@ -944,6 +949,11 @@
           "is_listed": {
             "default": false,
             "title": "Is Listed",
+            "type": "boolean"
+          },
+          "is_simple": {
+            "default": false,
+            "title": "Is Simple",
             "type": "boolean"
           },
           "markdown": {
@@ -2154,6 +2164,17 @@
             "title": "Photos",
             "type": "array"
           },
+          "recipe_count": {
+            "title": "Recipe Count",
+            "type": "integer"
+          },
+          "recipe_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Recipe Names",
+            "type": "array"
+          },
           "rev": {
             "title": "Rev",
             "type": "integer"
@@ -2186,6 +2207,8 @@
           "created_at",
           "updated_at",
           "completed_at",
+          "recipe_count",
+          "recipe_names",
           "item_count",
           "skipped_count",
           "dish_names",
@@ -2363,6 +2386,10 @@
             "title": "Is Listed",
             "type": "boolean"
           },
+          "is_simple": {
+            "title": "Is Simple",
+            "type": "boolean"
+          },
           "is_skipped": {
             "title": "Is Skipped",
             "type": "boolean"
@@ -2391,6 +2418,7 @@
           "is_skipped",
           "is_actual",
           "is_listed",
+          "is_simple",
           "has_steps",
           "cover",
           "cutout"
@@ -2526,6 +2554,17 @@
             ],
             "title": "Note"
           },
+          "recipe_count": {
+            "title": "Recipe Count",
+            "type": "integer"
+          },
+          "recipe_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Recipe Names",
+            "type": "array"
+          },
           "rev": {
             "title": "Rev",
             "type": "integer"
@@ -2558,6 +2597,8 @@
           "created_at",
           "updated_at",
           "completed_at",
+          "recipe_count",
+          "recipe_names",
           "item_count",
           "skipped_count",
           "dish_names"
@@ -2756,6 +2797,10 @@
             "title": "Is Listed",
             "type": "boolean"
           },
+          "is_simple": {
+            "title": "Is Simple",
+            "type": "boolean"
+          },
           "main_ingredients": {
             "items": {
               "type": "string"
@@ -2799,6 +2844,7 @@
           }
         },
         "required": [
+          "is_simple",
           "is_favorite",
           "id",
           "rev",
@@ -3528,6 +3574,11 @@
             "title": "Is Listed",
             "type": "boolean"
           },
+          "is_simple": {
+            "default": false,
+            "title": "Is Simple",
+            "type": "boolean"
+          },
           "markdown": {
             "title": "Markdown",
             "type": "string"
@@ -3873,6 +3924,10 @@
             "title": "Is Listed",
             "type": "boolean"
           },
+          "is_simple": {
+            "title": "Is Simple",
+            "type": "boolean"
+          },
           "main_ingredients": {
             "items": {
               "type": "string"
@@ -3912,6 +3967,7 @@
           }
         },
         "required": [
+          "is_simple",
           "is_favorite",
           "id",
           "rev",

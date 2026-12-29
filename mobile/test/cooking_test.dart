@@ -81,6 +81,24 @@ class IngredientSearch extends Kitchen {
 }
 
 void main() {
+  testWidgets('simple dishes stay on the table and out of recipes', (t) async {
+    final api = Kitchen();
+    final rice = {...soup, 'name': '米饭', 'is_simple': true};
+    api.plans
+      ..clear()
+      ..['1'] = {
+        ...meal('1', 'dinner', items: [egg('少盐'), rice]),
+        'recipe_count': 1,
+        'recipe_names': ['洋葱炒鸡蛋'],
+      };
+    await mount(t, api);
+    await tap(t, find.text('餐桌'));
+    expect(find.text('米饭'), findsOneWidget);
+    await tap(t, find.text('菜谱'));
+    expect(find.text('米饭'), findsNothing);
+    expect(find.text('洋葱炒鸡蛋'), findsWidgets);
+  });
+
   testWidgets('ingredient match excludes seasoning-only hits', (t) async {
     final api = IngredientSearch()..plans.clear();
     await mount(t, api);

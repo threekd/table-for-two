@@ -2,7 +2,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, literal_column, select, text, update
 from sqlalchemy.dialects.sqlite import insert
 
 from app.db.database import transaction
@@ -25,6 +25,7 @@ class Draft(Input):
 
 
 class DishWrite(Draft):
+    is_simple: bool = False
     summary: str | None = Field(None, max_length=2000)
     flavor: str | None = Field(None, max_length=100)
     category_id: Id | None = None
@@ -54,6 +55,7 @@ class Recipe(BaseModel):
 
 
 class Summary(BaseModel):
+    is_simple: bool
     is_favorite: bool
     id: str
     rev: int
@@ -175,6 +177,7 @@ def summary(row, parsed, assigned):
         id=str(row.id),
         **assigned,
         is_favorite=row.is_favorite,
+        is_simple=bool(row.is_simple),
         rev=row.rev,
         name=row.name,
         summary=row.summary,
@@ -211,7 +214,11 @@ def with_favorite(user_id):
         .where(saved.user_id == user_id, saved.dish_id == dishes.c.id)
         .exists()
     )
-    return select(dishes, favorite.label("is_favorite"))
+    return select(
+        dishes,
+        literal_column("dishes.is_simple").label("is_simple"),
+        favorite.label("is_favorite"),
+    )
 
 
 def detail(db, dish_id, user_id):
@@ -325,7 +332,8 @@ def library(
             query = query.where(
                 recipes.c.has_steps == 1
                 if has_steps
-                else (recipes.c.has_steps == 0) | recipes.c.dish_id.is_(None)
+                else ((recipes.c.has_steps == 0) | recipes.c.dish_id.is_(None))
+                & (literal_column("dishes.is_simple") == 0)
             )
         if key(q):
             query = query.where(
@@ -381,6 +389,8 @@ def save(request, data, dish_id=None):
         )
         problem.issues = [i.model_dump() for i in parsed.issues]
         raise problem
+    if data.is_simple and data.markdown.strip() != "# " + parsed.name:
+        raise Problem(422, "validation_failed", "简单菜品只需填写菜名")
     category = int(data.category_id) if data.category_id else None
     assigned = {int(i) for i in data.tag_ids}
     cover = int(data.cover_id) if data.cover_id else None
@@ -405,6 +415,8 @@ def save(request, data, dish_id=None):
             current = db.scalar(select(dishes.c.rev).where(dishes.c.id == dish_id))
             if current is None:
                 raise Problem(404, "not_found", "找不到这道菜")
+            if is_simple(db, dish_id) != data.is_simple:
+                raise Problem(409, "dish_type_conflict", "请按原菜品类型编辑")
             if current != data.rev:
                 problem = Problem(
                     409, "revision_conflict", "另一端已更新菜谱，你的编辑仍保留在本页"
@@ -477,7 +489,12 @@ def save(request, data, dish_id=None):
                 .values(dish_id=dish_id, tag_id=tag_id, created_at=stamp)
                 .on_conflict_do_nothing()
             )
-        write_body(db, dish_id, data.markdown, parsed, stamp)
+        if data.is_simple:
+            db.execute(
+                text("UPDATE dishes SET is_simple=1 WHERE id=:id"), {"id": dish_id}
+            )
+        else:
+            write_body(db, dish_id, data.markdown, parsed, stamp)
         return detail(db, dish_id, user.id)
 
 
@@ -491,7 +508,19 @@ def replace(request: Request, dish_id: int, data: Replacement) -> Detail:
     return save(request, data, dish_id)
 
 
+def is_simple(db, dish_id):
+    return bool(
+        db.scalar(
+            select(literal_column("dishes.is_simple"))
+            .select_from(dishes)
+            .where(dishes.c.id == dish_id)
+        )
+    )
+
+
 def write_body(db, dish_id, markdown, parsed, stamp):
+    if is_simple(db, dish_id):
+        raise Problem(409, "dish_type_conflict", "简单菜品不能导入菜谱，请换个菜名")
     previous = (
         db.execute(select(recipes).where(recipes.c.dish_id == dish_id))
         .mappings()

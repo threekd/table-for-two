@@ -42,12 +42,13 @@ class MealItem {
       note = data['note'],
       skipped = data['is_skipped'],
       listed = data['is_listed'],
+      simple = data['is_simple'] == true,
       hasSteps = data['has_steps'],
       cover = data['cover']?['id'],
       cutout = data['cutout']?['id'];
   final String id, dishId, name;
   final String? note, cover, cutout;
-  final bool skipped, listed, hasSteps;
+  final bool skipped, listed, hasSteps, simple;
 }
 
 class Meal {
@@ -61,13 +62,19 @@ class Meal {
       active = data['status'] == 'active',
       created = DateTime.parse(data['created_at']).toLocal(),
       count = data['item_count'],
+      recipeCount = data['recipe_count'] ?? data['item_count'],
+      recipeNames = List<String>.from(
+        data['recipe_names'] ?? data['dish_names'],
+      ),
       names = List<String>.from(data['dish_names']),
       photos = [
         for (final photo in data['photos'] ?? []) photo['id'] as String,
       ],
       items = [for (final item in data['items'] ?? []) MealItem(item)];
   final String id, date, kind;
-  final int rev, count;
+  final int rev, count, recipeCount;
+  final List<String> recipeNames;
+  bool get hasRecipeContext => count == 0 || recipeCount > 0;
   final DateTime created;
   final String? custom, note;
   final List<String> names;
@@ -166,7 +173,9 @@ class MealTable extends ChangeNotifier {
   final Future<void> Function() expired;
   final draft = MenuDraft();
   Meal? preferredToday(Iterable<Meal> active, String date) {
-    final choices = active.where((m) => m.active && m.date == date).toList();
+    final choices = active
+        .where((m) => m.active && m.hasRecipeContext && m.date == date)
+        .toList();
     if (choices.length < 2) return choices.firstOrNull;
     final kind = suggestedKind(api.session.profile['household']?['timezone']);
     return choices.where((m) => m.kind == kind).firstOrNull ?? choices.first;
@@ -177,6 +186,8 @@ class MealTable extends ChangeNotifier {
   Meal? cooking;
   Iterable<Meal> get activeMeals =>
       [...todayMeals, ...earlier].where((m) => m.active);
+  Iterable<Meal> get recipeMeals =>
+      activeMeals.where((m) => m.hasRecipeContext);
   String? finishedId;
   void endCooking(String id) {
     if (cookingId != id) return;
@@ -209,7 +220,13 @@ class MealTable extends ChangeNotifier {
     _details[meal.id] = meal;
     if (current?.id == meal.id) current = meal;
     if (target?.id == meal.id) target = meal.active ? meal : null;
-    if (meal.active && meal.id == cookingId) cooking = meal;
+    if (meal.active && meal.id == cookingId) {
+      if (meal.hasRecipeContext) {
+        cooking = meal;
+      } else {
+        endCooking(meal.id);
+      }
+    }
     if (!meal.active) endCooking(meal.id);
     for (final list in [todayMeals, earlier]) {
       list.removeWhere((m) => m.id == meal.id);
@@ -269,7 +286,7 @@ class MealTable extends ChangeNotifier {
     final detail = cachedDetail(meal);
     if (detail != null) {
       current = detail;
-      if (detail.active) {
+      if (detail.active && detail.hasRecipeContext) {
         cooking = detail;
         cookingId = detail.id;
       }
@@ -404,10 +421,12 @@ class MealTable extends ChangeNotifier {
       }
       if (epoch != _epoch) return;
       // A completed table selection must not replace the active recipe context.
-      final candidates = [
-        ...page.meals,
-        ...old.meals,
-      ].where((m) => m.active && (m.id != id || detail?.active == true));
+      final candidates = [...page.meals, ...old.meals].where(
+        (m) =>
+            m.active &&
+            m.hasRecipeContext &&
+            (m.id != id || detail?.active == true),
+      );
       final preferred = select != null && detail?.active == true
           ? select
           : cookingId;
@@ -498,7 +517,7 @@ class MealTable extends ChangeNotifier {
         _replace(result);
         if (show) {
           current = result;
-          if (result.active) {
+          if (result.active && result.hasRecipeContext) {
             cookingId = result.id;
             cooking = result;
           }

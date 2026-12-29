@@ -9,7 +9,8 @@ import 'recipes.dart';
 import 'recipe_view.dart';
 
 extension PlannedRecipes on Meal {
-  List<MealItem> get planned => items.where((i) => !i.skipped).toList();
+  List<MealItem> get planned =>
+      items.where((i) => !i.skipped && !i.simple).toList();
 }
 
 class TableRefreshError extends StatelessWidget {
@@ -58,7 +59,7 @@ class CookingHeader extends StatelessWidget {
   }
 
   Future<void> choose(BuildContext context) async {
-    final meals = table.activeMeals.toList();
+    final meals = table.recipeMeals.toList();
     final id = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -112,7 +113,9 @@ class CookingHeader extends StatelessWidget {
                                 .length >
                             1)
                           TimeOfDay.fromDateTime(m.created).format(ctx),
-                        m.names.isEmpty ? '还没有选菜' : m.names.join('、'),
+                        m.recipeNames.isEmpty
+                            ? '还没有选菜'
+                            : m.recipeNames.join('、'),
                       ].join(' · '),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -120,7 +123,7 @@ class CookingHeader extends StatelessWidget {
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text('${m.count} 道'),
+                        Text('${m.recipeCount} 道'),
                         if (table.cooking?.id == m.id) const Icon(Icons.check),
                       ],
                     ),
@@ -148,7 +151,7 @@ class CookingHeader extends StatelessWidget {
         if (table.loading && table.lastRead == null) const DelayedBar(),
         if (table.error != null) TableRefreshError(table),
         if (meal != null ||
-            table.activeMeals.isNotEmpty ||
+            table.recipeMeals.isNotEmpty ||
             (table.todayMeals.isEmpty &&
                 table.error == null &&
                 !table.loading)) ...[
@@ -164,7 +167,7 @@ class CookingHeader extends StatelessWidget {
                 Flexible(
                   child: Align(
                     alignment: Alignment.centerRight,
-                    child: table.activeMeals.length > 1
+                    child: table.recipeMeals.length > 1
                         ? OutlinedButton(
                             onPressed: () => choose(context),
                             child: Tooltip(
@@ -251,10 +254,10 @@ class CookingHeader extends StatelessWidget {
                 ),
               ],
             ),
-          if (meal == null && table.activeMeals.isNotEmpty)
+          if (meal == null && table.recipeMeals.isNotEmpty)
             TextButton(
               onPressed: () => choose(context),
-              child: Text('之前还有 ${table.activeMeals.length} 个未完成餐次  〉'),
+              child: Text('之前还有 ${table.recipeMeals.length} 个未完成餐次  〉'),
             ),
           if (meal != null)
             for (final (i, item) in meal.planned.indexed) ...[

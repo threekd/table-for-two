@@ -2,7 +2,7 @@ from collections import defaultdict
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select, tuple_
+from sqlalchemy import literal_column, select, tuple_
 
 from app.db.schema_001 import household, media
 from app.db.schema_002 import dishes, recipes
@@ -37,6 +37,7 @@ def contents(db, rows, *, include_hidden=False):
         select(
             meal_items,
             dishes.c.name,
+            literal_column("dishes.is_simple").label("is_simple"),
             dishes.c.is_listed,
             dishes.c.cover_id,
             dishes.c.cutout_id,
@@ -66,6 +67,7 @@ def contents(db, rows, *, include_hidden=False):
                 is_skipped=r.is_skipped,
                 is_actual=r.is_actual,
                 is_listed=r.is_listed,
+                is_simple=bool(r.is_simple),
                 has_steps=bool(r.has_steps),
                 cover=pictures.get(r.cover_id),
                 cutout=pictures.get(r.cutout_id),
@@ -76,7 +78,10 @@ def contents(db, rows, *, include_hidden=False):
 
 def summary(row, items):
     planned = [i.name for i in items if not i.is_skipped]
+    regular = [i.name for i in items if not i.is_skipped and not i.is_simple]
     return MealSummary(
+        recipe_count=len(regular),
+        recipe_names=regular[:3],
         id=str(row.id),
         rev=row.rev,
         meal_date=row.meal_date,

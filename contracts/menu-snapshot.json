@@ -13,7 +13,7 @@
   "tags": [],
   "items": [
     {
-      "is_favorite": false,
+      "is_simple": false, "is_favorite": false,
       "id": "1",
       "rev": 1,
       "name": "小炒青菜",
@@ -38,7 +38,7 @@
       "menu_position": 1
     },
     {
-      "is_favorite": true,
+      "is_simple": false, "is_favorite": true,
       "id": "2",
       "rev": 1,
       "name": "番茄炒蛋",

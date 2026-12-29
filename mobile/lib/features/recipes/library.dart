@@ -448,7 +448,8 @@ class _RecipeLibraryState extends State<RecipeLibrary>
     );
   }
 
-  List<Dish> sortedMatches(List<Dish> input) {
+  List<Dish> sortedMatches(List<Dish> source) {
+    final input = source.where((d) => !d.simple).toList();
     final q = search.text.trim().toLowerCase();
     if (!showSearch || q.isEmpty) return input;
     int rank(Dish d) {
@@ -518,7 +519,9 @@ class _RecipeLibraryState extends State<RecipeLibrary>
   }
 
   void readMeal(Meal meal, String? id) {
-    if (meal.planned.isEmpty) return;
+    if (meal.planned.isEmpty || (id != null && meal.byDish(id)?.simple == true)) {
+      return;
+    }
     final last = lastDish[meal.id];
     final target =
         id ??
@@ -593,7 +596,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
       if (!active() || next == null || !seen.add(next)) return;
       try {
         final page = await repository.list(cursor: next);
-        batch = page.dishes;
+        batch = page.dishes.where((d) => !d.simple).toList();
         next = page.next;
       } on AccountError {
         return;
@@ -1555,7 +1558,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                   ),
                 if (hasTable &&
                     !showSearch &&
-                    (table.activeMeals.isNotEmpty ||
+                    (table.recipeMeals.isNotEmpty ||
                         dishes.isNotEmpty ||
                         table.error != null))
                   CookingHeader(
