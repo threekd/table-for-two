@@ -13,7 +13,6 @@ import {
   BookOpen,
   FileText,
   Folder,
-  SquarePen,
   Plus,
   Ellipsis,
   PanelLeft,
@@ -116,26 +115,16 @@ const grid = ref(localStorage.getItem("tft.view") === "cards"),
   mobile = ref(false);
 watch(grid, (v) => localStorage.setItem("tft.view", v ? "cards" : "list"));
 watch(fold, (v) => localStorage.setItem("tft.sidebar", v ? "closed" : "open"));
-const shortcuts = computed(() => [
-  { id: "", title: "全部菜品", icon: BookOpen, n: p.list.length },
-  {
-    id: "missing",
-    title: "待补菜谱",
-    icon: SquarePen,
-    n: p.list.filter((d) => !d.has_steps).length,
-  },
-  {
-    id: "none",
-    title: "未分类",
-    icon: Folder,
-    n: p.list.filter((d) => !d.category).length,
-  },
-  ...(p.drafts.length
-    ? [{ id: "draft", title: "本机草稿", icon: FileText, n: p.drafts.length }]
-    : []),
-]);
 const category = computed(() =>
   p.options.categories.find((c) => c.id === context.value),
+);
+const unassigned = computed(() => p.list.filter((d) => !d.category).length);
+const contextTitle = computed(() =>
+  context.value === "none"
+    ? "未分类"
+    : context.value === "draft"
+      ? "本机草稿"
+      : category.value?.name,
 );
 const tones = computed(() => new Map(p.options.tags.map((t) => [t.id, t])));
 const names = {
@@ -160,6 +149,15 @@ function resetSelection() {
   selected.value = [];
   last.value = "";
 }
+const categoriesOpen = ref(true);
+function toggleCategories() {
+  if (context.value || batch.value.length) {
+    categoriesOpen.value = true;
+    navigate();
+    return;
+  }
+  categoriesOpen.value = !categoriesOpen.value;
+}
 function navigate(id = "") {
   batch.value = [];
   context.value = id;
@@ -180,12 +178,7 @@ watch(
 watch(
   () => p.options,
   () => {
-    if (
-      context.value &&
-      !shortcuts.value.some((s) => s.id === context.value) &&
-      !category.value
-    )
-      navigate();
+    if (context.value && !contextTitle.value) navigate();
     if (tags.value.some((id) => !tones.value.has(id)))
       tags.value = tags.value.filter((id) => tones.value.has(id));
   },
@@ -387,9 +380,14 @@ function download(single = true) {
   close();
   exporting.value = true;
 }
-function inspect(edit: boolean) {
+function addSimple() {
+  close();
+  detail.value = undefined;
+  quick.value = true;
+}
+function inspect(edit: boolean, id = row.value!.id) {
   run(async () => {
-    const d = await request<Dish>("dishes/" + row.value!.id);
+    const d = await request<Dish>("dishes/" + id);
     detail.value = d;
     if (edit) {
       close();
@@ -405,13 +403,21 @@ function inspect(edit: boolean) {
     }
   });
 }
-function saveInfo(fields: Settings) {
+function saveInfo(fields: Settings, _photos: unknown, simpleName: string) {
   run(async () => {
-    const d = detail.value!;
+    const d = detail.value;
+    const simple = !d || d.is_simple;
     await request(
-      "dishes/" + d.id,
-      "PUT",
-      { ...fields, rev: d.rev, markdown: d.recipe?.markdown ?? "# " + d.name },
+      d ? "dishes/" + d.id : "dishes",
+      d ? "PUT" : "POST",
+      {
+        ...fields,
+        rev: d?.rev,
+        is_simple: !!simple,
+        markdown: simple
+          ? "# " + simpleName
+          : (d.recipe?.markdown ?? "# " + d.name),
+      },
       csrf.value,
     );
     quick.value = false;
@@ -445,26 +451,49 @@ function saveInfo(fields: Settings) {
       >
         <Bowls />Table for Two<small>{{ profile.household.name }}</small>
       </button>
-      <nav>
-        <button
-          v-for="s in shortcuts"
-          :key="s.id"
-          :class="{ current: context === s.id }"
-          @click="navigate(s.id)"
-        >
-          <component :is="s.icon" />{{ s.title }}<small>{{ s.n }}</small>
-        </button>
+      <nav aria-label="菜品库">
+        <div class="all-dishes" :class="{ current: !context }">
+          <button
+            class="nav-link"
+            aria-controls="library-categories"
+            :aria-expanded="categoriesOpen"
+            @click="toggleCategories"
+          >
+            <BookOpen />全部菜品<ChevronDown class="category-arrow" /><small>{{
+              list.length
+            }}</small>
+          </button>
+          <button
+            class="manage-categories"
+            aria-label="管理分类"
+            title="管理分类"
+            @click="show('管理分类')"
+          >
+            <Ellipsis />
+          </button>
+        </div>
+        <Taxonomy
+          id="library-categories"
+          v-show="categoriesOpen"
+          sidebar
+          :items="options.categories"
+          :unassigned="unassigned"
+          :active="context"
+          :csrf="csrf"
+          @select="navigate"
+          @refresh="emit('refresh')"
+          @busy="savingTaxon = $event"
+        />
+        <div v-if="drafts.length" class="draft-link">
+          <button
+            class="nav-link"
+            :class="{ current: context === 'draft' }"
+            @click="navigate('draft')"
+          >
+            <FileText />本机草稿<small>{{ drafts.length }}</small>
+          </button>
+        </div>
       </nav>
-      <Taxonomy
-        sidebar
-        :items="options.categories"
-        :active="context"
-        :csrf="csrf"
-        @select="navigate"
-        @refresh="emit('refresh')"
-        @manage="show('管理分类')"
-        @busy="savingTaxon = $event"
-      />
       <button
         class="user"
         @click="show('账号', $event)"
@@ -500,9 +529,6 @@ function saveInfo(fields: Settings) {
             context === "draft" ? drafts.length : ordered.length
           }}</small>
         </h1>
-        <button class="bordered" title="导入菜谱" @click="incoming = true">
-          <Upload /><span>导入菜谱</span>
-        </button>
         <button
           class="bordered"
           aria-label="更多"
@@ -574,8 +600,7 @@ function saveInfo(fields: Settings) {
             本次导入 {{ batch.length }} 道<X />
           </button>
           <button v-if="context" @click="navigate()">
-            {{ category?.name || shortcuts.find((s) => s.id === context)?.title
-            }}<X />
+            {{ contextTitle }}<X />
           </button>
           <button
             v-for="t in options.tags.filter((i) => tags.includes(i.id))"
@@ -633,7 +658,7 @@ function saveInfo(fields: Settings) {
               :tones="tones"
               :checked="selected.includes(d.id)"
               @select="select(i, $event)"
-              @open="emit('open', d.id)"
+              @open="d.is_simple ? inspect(true, d.id) : emit('open', d.id)"
               @menu="
                 (title, e) => show(title, title === '大图' ? undefined : e, d)
               "
@@ -701,15 +726,20 @@ function saveInfo(fields: Settings) {
       @close="close"
     >
       <div class="account" v-if="panel === '账号'"><slot :close="close" /></div>
-      <template v-else-if="panel === '更多'"
-        ><button
+      <template v-else-if="panel === '更多'">
+        <button @click="addSimple" title="添加简单菜品">
+          <Plus />简单菜品
+        </button>
+        <button
           @click="
             close();
-            download(false);
+            incoming = true;
           "
         >
-          <Download />导出菜谱</button
-        ><button
+          <Upload />导入菜谱
+        </button>
+        <button @click="download(false)"><Download />导出菜谱</button>
+        <button
           @click="
             resort();
             emit('refresh');
@@ -717,8 +747,8 @@ function saveInfo(fields: Settings) {
           "
         >
           刷新菜谱库
-        </button></template
-      >
+        </button>
+      </template>
       <template v-else-if="panel === '排序'"
         ><button
           v-for="s in [
@@ -857,19 +887,28 @@ function saveInfo(fields: Settings) {
       <p role="alert" v-if="failure">{{ failure }}</p>
     </Popup>
     <DishDrawer
-      v-if="quick && detail"
+      v-if="quick"
+      :simple="!detail || detail.is_simple"
       quick
       :saving="busy"
       :failure="failure"
-      :name="detail.name"
-      :ingredients="detail.main_ingredients"
-      :has-steps="detail.has_steps"
+      :name="detail?.name ?? ''"
+      :ingredients="detail?.main_ingredients ?? []"
+      :has-steps="detail?.has_steps ?? false"
       @rename="
         quick = false;
         failure = '';
-        emit('open', detail.id);
+        if (detail) emit('open', detail.id);
       "
-      :initial="settings(detail)"
+      :initial="
+        detail
+          ? settings(detail)
+          : {
+              ...settings(),
+              category_id: category?.id ?? null,
+              is_listed: true,
+            }
+      "
       :csrf="csrf"
       :options="options"
       @apply="saveInfo"

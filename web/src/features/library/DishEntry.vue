@@ -51,7 +51,7 @@ const subtitle = computed(() => {
     <button
       class="thumb"
       :class="{ transparent: dish.cutout }"
-      :title="image ? '查看大图' : '编辑菜谱'"
+      :title="image ? '查看大图' : dish.is_simple ? '编辑菜品' : '编辑菜谱'"
       @click.stop="image && !grid ? emit('menu', '大图', $event) : emit('open')"
     >
       <img
@@ -77,7 +77,7 @@ const subtitle = computed(() => {
             ><template v-else>{{ v }}</template></template
           ></strong
         >
-        <em v-if="!dish.has_steps">待补菜谱</em></span
+        <em v-if="!dish.is_simple && !dish.has_steps">待补菜谱</em></span
       >
       <small v-if="!grid" :title="subtitle"
         ><template v-for="(v, i) in highlight(subtitle)" :key="i"

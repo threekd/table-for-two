@@ -30,13 +30,13 @@ const props = defineProps<{
   csrf: string;
   tags?: boolean;
   sidebar?: boolean;
+  unassigned?: number;
   active?: string;
 }>();
 const emit = defineEmits<{
   dirty: [boolean];
   refresh: [];
   select: [string];
-  manage: [];
   busy: [boolean];
 }>();
 const {
@@ -197,8 +197,7 @@ function remove() {
 </script>
 <template>
   <div class="tax-list" :class="{ side: sidebar }">
-    <div class="line tax-title">
-      <strong v-if="sidebar">菜品分类</strong>
+    <div v-if="!sidebar" class="line tax-title">
       <template v-if="tags"
         ><input
           v-model="query"
@@ -219,10 +218,7 @@ function remove() {
         :aria-label="'新增' + label"
         @click="edit()"
       >
-        <Plus /><template v-if="!sidebar">新增{{ label }}</template>
-      </button>
-      <button v-if="sidebar" aria-label="管理分类" @click="emit('manage')">
-        <Ellipsis />
+        <Plus />新增{{ label }}
       </button>
     </div>
     <div v-if="!sidebar && !tags && (dirty || redoStack.length)" class="line">
@@ -362,9 +358,26 @@ function remove() {
           </button>
         </div>
       </template>
-      <p v-if="!rows.length && !editing">
+      <div
+        v-if="sidebar"
+        class="tax-line"
+        :class="{ current: active === 'none' }"
+      >
+        <button class="tax-name" title="未分类" @click="emit('select', 'none')">
+          <span>未分类</span><small>{{ unassigned }}</small>
+        </button>
+      </div>
+      <p v-else-if="!rows.length && !editing">
         {{ query ? "没有匹配结果" : "暂无" + label }}
       </p>
+      <button
+        v-if="sidebar && !editing"
+        class="add-category"
+        :disabled="busy"
+        @click="edit()"
+      >
+        <Plus />新增分类
+      </button>
     </div>
     <p role="alert" v-if="error && !editing && !removing">{{ error }}</p>
     <Popup

@@ -48,6 +48,7 @@ export type Summary = {
   flavor: string | null;
   main_ingredients: string[];
   is_listed: boolean;
+  is_simple?: boolean;
   has_steps: boolean;
   ingredients: string[];
   created_at: string;

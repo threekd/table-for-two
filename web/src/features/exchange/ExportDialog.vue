@@ -32,9 +32,10 @@ const formats = [
 const format = ref<"markdown" | "package">(
   localStorage.getItem("tft.export") === "package" ? "package" : "markdown",
 );
-const rows = computed(
-  () =>
-    p.fixed ?? (scope.value === "filter" && p.filtered ? p.filtered : p.all),
+const rows = computed(() =>
+  (
+    p.fixed ?? (scope.value === "filter" && p.filtered ? p.filtered : p.all)
+  ).filter((d) => !d.is_simple),
 );
 const pending = computed(() => rows.value.filter((r) => !r.has_steps).length);
 const chosen = computed(() =>

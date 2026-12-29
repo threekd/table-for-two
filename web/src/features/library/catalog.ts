@@ -59,16 +59,11 @@ export function useCatalog(list: Ref<Summary[]>) {
         q = key(query.value);
       return (
         (!batch.value.length || batch.value.includes(d.id)) &&
-        (!ctx ||
-          (ctx === "missing"
-            ? !d.has_steps
-            : ctx === "none"
-              ? !d.category
-              : d.category?.id === ctx)) &&
+        (!ctx || (ctx === "none" ? !d.category : d.category?.id === ctx)) &&
         (!q || [d.name, ...d.ingredients].some((s) => key(s).includes(q))) &&
         tags.value.every((id) => d.tags.some((t) => t.id === id)) &&
         (!f.listed || String(d.is_listed) === f.listed) &&
-        (!f.steps || String(d.has_steps) === f.steps) &&
+        (!f.steps || (!d.is_simple && String(d.has_steps) === f.steps)) &&
         (!f.image || String(!!(d.cover || d.cutout)) === f.image)
       );
     }),

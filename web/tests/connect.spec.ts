@@ -193,8 +193,21 @@ test("create, join, reload, reject reuse and sign in again", async ({
   await expect(page).toHaveTitle("洋葱炒鸡蛋 · Table for Two");
   await other.close();
   await page.getByTitle("返回菜谱库").click();
+  const more = page.getByLabel("更多", { exact: true });
+  const openImport = async () => {
+    await more.click();
+    await page.getByRole("button", { name: "导入菜谱" }).click();
+  };
+  await test.step("simple dishes open from the library menu", async () => {
+    await expect(page.locator(".catalog-title")).not.toContainText(
+      /简单菜品|导入菜谱/,
+    );
+    await more.click();
+    await page.getByTitle("添加简单菜品").click();
+    await expect(page.locator(".simple-name input")).toBeVisible();
+    await page.getByLabel("关闭设置").click();
+  });
   await test.step("preview, confirm, download original and export", async () => {
-    const importButton = page.getByRole("button", { name: "导入菜谱" });
     const dialog = page.getByRole("dialog");
     const close = dialog.getByRole("button", { name: "关闭" });
     const file = (name: string, text: string) => ({
@@ -207,7 +220,7 @@ test("create, join, reload, reject reuse and sign in again", async ({
       "---\ntitle: 香煎豆腐\ntags: [快手, 豆制品]\n---\n## 主材料\n- 豆腐 - 300克\n## 步骤\n1. **煎豆腐** 两面煎至金黄。\n2. 撒上葱花。\n## 历史记录\n::: timeline\n- v1\n  初版\n:::",
     );
     page.setDefaultTimeout(8000);
-    await importButton.click();
+    await openImport();
     await dialog.locator(".x-drop").waitFor();
     await page.screenshot({ path: "../.local/w06-import.png" });
     await dialog
@@ -247,7 +260,7 @@ test("create, join, reload, reject reuse and sign in again", async ({
     expect(fs.readFileSync(await (await original).path())).toEqual(tofu.buffer);
     await close.click();
     await page.getByTitle("返回菜谱库").click();
-    await importButton.click();
+    await openImport();
     await dialog.locator("input[type=file]").setInputFiles(tofu);
     await expect(
       dialog.locator(".x-files").getByText("已归档 · 跳过"),
@@ -263,7 +276,7 @@ test("create, join, reload, reject reuse and sign in again", async ({
     expect(downloaded.suggestedFilename()).toMatch(
       /^table-for-two_\d{8}\.zip$/,
     );
-    await importButton.click();
+    await openImport();
     await dialog.locator("input[type=file]").setInputFiles({
       name: "recipes.zip",
       mimeType: "application/zip",
@@ -552,7 +565,7 @@ test("create, join, reload, reject reuse and sign in again", async ({
     const download = page.waitForEvent("download", { timeout: 8000 });
     await dialog.getByRole("button", { name: "导出", exact: true }).click();
     const buffer = fs.readFileSync(await (await download).path());
-    await action("导入菜谱");
+    await openImport();
     await dialog
       .locator("input[type=file]")
       .setInputFiles({ name: "dish.zip", mimeType: "application/zip", buffer });
@@ -573,7 +586,7 @@ test("create, join, reload, reject reuse and sign in again", async ({
     await expect(page.getByLabel("菜品简介")).toHaveValue("外酥里嫩，趁热吃。");
     await action("取消");
     await page.getByTitle("返回菜谱库").click();
-    await action("导入菜谱");
+    await openImport();
     await dialog.locator("input[type=file]").setInputFiles([
       {
         name: "update.md",

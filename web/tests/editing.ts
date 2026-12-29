@@ -136,7 +136,26 @@ export async function workspace(page: Page) {
   await page.getByTitle("返回菜谱库").click();
   await button("放弃修改").click();
   await expect(page.locator(".library nav")).toBeVisible();
-  await page.locator("nav").getByText("全部菜品").click();
+  const sidebar = page.locator(".library aside");
+  await expect(sidebar.getByText("待补菜谱")).toHaveCount(0);
+  const categories = sidebar.locator(".tax-scroll .tax-name");
+  await expect(categories.last()).toHaveAttribute("title", "未分类");
+  await expect(categories.first()).toHaveAttribute("title", "验收分类");
+  await categories.last().click();
+  await expect(sidebar.locator(".tax-line.current")).toContainText("未分类");
+  await expect(page.locator(".catalog .chosen")).toContainText("未分类");
+  const all = sidebar.getByRole("button", { name: /全部菜品/ });
+  await all.click();
+  await expect(all).toHaveAttribute("aria-expanded", "true");
+  await expect(categories.last()).toBeVisible();
+  await expect(page.locator(".catalog .chosen")).toBeHidden();
+  await all.click();
+  await expect(all).toHaveAttribute("aria-expanded", "false");
+  await expect(categories.last()).toBeHidden();
+  await expect(sidebar.getByLabel("管理分类")).toBeVisible();
+  await all.click();
+  await expect(all).toHaveAttribute("aria-expanded", "true");
+  await expect(categories.last()).toBeVisible();
 }
 export async function compactEditor(page: Page) {
   const button = (name: string) =>

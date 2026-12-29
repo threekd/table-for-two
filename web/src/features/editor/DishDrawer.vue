@@ -18,15 +18,17 @@ const p = defineProps<{
   ingredients: string[];
   hasSteps: boolean;
   quick?: boolean;
+  simple?: boolean;
   saving?: boolean;
   failure?: string;
 }>();
 const emit = defineEmits<{
   created: [keyof Options, Taxon];
   cancel: [];
-  apply: [Settings, SavedPhotos];
+  apply: [Settings, SavedPhotos, string];
   rename: [];
 }>();
+const simpleName = ref(p.name);
 const fields = ref({ ...p.initial, tag_ids: [...p.initial.tag_ids] });
 const photos = shallowRef<SavedPhotos>({});
 const root = ref<HTMLDialogElement>(),
@@ -46,7 +48,9 @@ const tags = computed(() =>
 );
 const dirty = computed(
   () =>
-    JSON.stringify(fields.value) !== JSON.stringify(p.initial) || pending.value,
+    (p.simple && simpleName.value !== p.name) ||
+    JSON.stringify(fields.value) !== JSON.stringify(p.initial) ||
+    pending.value,
 );
 function open(name: string, e?: Event) {
   anchor.value = e?.currentTarget as HTMLElement | undefined;
@@ -86,6 +90,7 @@ function apply() {
       tag_ids: fields.value.tag_ids.filter((id) => ids.includes(id)),
     },
     photos.value,
+    simpleName.value.trim(),
   );
 }
 onMounted(() => root.value!.showModal());
@@ -102,14 +107,26 @@ onMounted(() => root.value!.showModal());
   >
     <div class="modal-heading">
       <div>
-        <strong>菜品设置</strong
-        ><button title="编辑菜名" @click="close(true)">
+        <strong v-if="simple">{{
+          name ? "编辑简单菜品" : "添加简单菜品"
+        }}</strong>
+        <strong v-else>菜品设置</strong
+        ><button v-if="!simple" title="编辑菜名" @click="close(true)">
           {{ name || "未命名菜品" }}<Pencil />
         </button>
       </div>
       <button aria-label="关闭设置" @click="close()"><X /></button>
     </div>
     <div class="drawer-body" :inert="saving">
+      <label v-if="simple" class="simple-name"
+        >菜名
+        <input
+          v-model="simpleName"
+          placeholder="例如米饭、馒头"
+          maxlength="100"
+          autofocus
+        />
+      </label>
       <div class="line">
         <h2>菜品图片</h2>
         <button @click="open('预览')"><Eye />查看预览</button>
@@ -167,7 +184,7 @@ onMounted(() => root.value!.showModal());
         ><strong>上架到菜单<small>上架后可以在手机菜单中点选</small></strong
         ><input type="checkbox" role="switch" v-model="fields.is_listed"
       /></label>
-      <small v-if="fields.is_listed && !hasSteps"
+      <small v-if="fields.is_listed && !hasSteps && !simple"
         >当前尚未填写做法，仍可正常点单。</small
       >
     </div>
@@ -180,15 +197,21 @@ onMounted(() => root.value!.showModal());
       <button
         class="accent"
         @click="apply"
-        :disabled="busy || pending || saving || creating"
+        :disabled="
+          busy ||
+          pending ||
+          saving ||
+          creating ||
+          (simple && !simpleName.trim())
+        "
       >
-        {{ quick ? "保存修改" : "完成" }}
+        {{ simple && !name ? "保存菜品" : quick ? "保存修改" : "完成" }}
       </button>
     </footer>
     <DishShowcase
       v-if="panel === '预览'"
       :fields="fields"
-      :name="name"
+      :name="simple ? simpleName : name"
       :category="category"
       :tags="tags"
       :ingredients="ingredients"
@@ -259,3 +282,20 @@ onMounted(() => root.value!.showModal());
     </Popup>
   </dialog>
 </template>
+
+<style scoped>
+.simple-name {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 18px;
+  font-weight: 600;
+}
+.simple-name input {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid #cbbfb2;
+  border-radius: 9px;
+  padding: 10px;
+}
+</style>
