@@ -15,7 +15,7 @@ import httpx2 as httpx
 
 ROOT = Path(__file__).resolve().parents[1]
 OLD = "table-for-two:0.1.0-rc.1"
-NEW = "table-for-two:0.4.5"
+NEW = "table-for-two:0.4.6"
 PREFIX = "tft17-" + uuid.uuid4().hex
 OUT = ROOT / ".local/rehearsals" / PREFIX
 PASSWORD = secrets.token_hex(20)
@@ -273,8 +273,8 @@ def inspect_archive(archive, version):
             ).fetchone()[0]
             > 0
         )
-        if version == "009":
-            assert m["release"] == "0.4.5"
+        if version == "010":
+            assert m["release"] == "0.4.6"
             assert db.execute(
                 "SELECT count(*) FROM meal_items WHERE meal_id=1 AND is_actual=0"
             ).fetchone() == (1,)
@@ -312,8 +312,8 @@ def main():
         business(c, a, b)
         check_business(c, a, b)
     after = snapshot(NEW, "source")
-    (OUT / "009.zip").write_bytes(after)
-    current = inspect_archive(after, "009")
+    (OUT / "010.zip").write_bytes(after)
+    current = inspect_archive(after, "010")
     print(
         "Delta",
         {k: v - base.get(k, 0) for k, v in current.items() if v != base.get(k, 0)},

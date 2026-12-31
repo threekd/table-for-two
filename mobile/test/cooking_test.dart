@@ -80,7 +80,94 @@ class IngredientSearch extends Kitchen {
   };
 }
 
+class TaggedKitchen extends Kitchen {
+  @override
+  Future<Json> call(
+    String origin,
+    String path, {
+    String method = 'POST',
+    Json? data,
+    Session? session,
+  }) async {
+    final uri = Uri.parse(path);
+    if (uri.path == 'dishes' && !uri.queryParameters.containsKey('is_listed')) {
+      const veg = {'id': '1', 'name': '蔬菜', 'position': 2};
+      const eggs = {'id': '2', 'name': '鸡蛋', 'position': 1};
+      return {
+        'items': [
+          {
+            ...dish,
+            'tags': [veg, eggs],
+          },
+          {
+            ...dish,
+            'id': '2',
+            'name': '香椿炒蛋',
+            'tags': [eggs],
+          },
+          {
+            ...dish,
+            'id': '3',
+            'name': '手撕包菜',
+            'tags': [veg],
+          },
+          {
+            ...dish,
+            'id': '4',
+            'name': '米饭',
+            'is_simple': true,
+            'tags': [
+              {'id': '5', 'name': '主食'},
+            ],
+          },
+        ],
+      };
+    }
+    return super.call(
+      origin,
+      path,
+      method: method,
+      data: data,
+      session: session,
+    );
+  }
+}
+
 void main() {
+  testWidgets('recipe tags filter locally, combine with search and reset', (
+    t,
+  ) async {
+    await mount(t, TaggedKitchen());
+    await tap(t, find.text('菜谱'));
+    expect(find.text('主食'), findsNothing);
+    expect(find.text('全部菜谱'), findsNothing);
+    expect(
+      t.getCenter(find.text('鸡蛋')).dx,
+      lessThan(t.getCenter(find.text('蔬菜')).dx),
+    );
+    await tap(t, find.text('鸡蛋'));
+    expect(find.text('手撕包菜'), findsNothing);
+    expect(find.text('香椿炒蛋'), findsOneWidget);
+    await tap(t, find.byTooltip('展开菜谱标签'));
+    final eggChip = find.widgetWithText(FilterChip, '鸡蛋');
+    final chipRect = t.getRect(eggChip);
+    await tap(t, find.widgetWithText(FilterChip, '蔬菜'));
+    expect(t.getRect(eggChip), chipRect);
+    await tap(t, find.text('查看 1 道菜谱'));
+    expect(find.text('香椿炒蛋'), findsNothing);
+    expect(find.text('洋葱炒鸡蛋'), findsOneWidget);
+    await tap(t, find.byTooltip('搜索菜谱'));
+    await t.enterText(find.byType(TextField), '香椿');
+    await t.pump(const Duration(milliseconds: 350));
+    await t.pumpAndSettle();
+    expect(find.text('没有符合筛选条件的菜谱'), findsOneWidget);
+    await tap(t, find.text('取消'));
+    expect(find.text('香椿炒蛋'), findsNothing);
+    await tap(t, find.text('全部'));
+    expect(find.text('手撕包菜'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('simple dishes stay on the table and out of recipes', (t) async {
     final api = Kitchen();
     final rice = {...soup, 'name': '米饭', 'is_simple': true};
@@ -139,13 +226,11 @@ void main() {
       );
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
-      expect(find.text('本餐菜谱'), findsOneWidget);
+      expect(find.text('本餐菜谱'), findsNothing);
       await t.pumpWidget(const SizedBox());
     },
   );
-  testWidgets('a single meal has no picker and a mark is visible on return', (
-    t,
-  ) async {
+  testWidgets('library stays independent of a single meal', (t) async {
     final api = Kitchen()..plans.remove('2');
     await mount(t, api);
     await tap(t, find.text('菜谱'));
@@ -153,7 +238,8 @@ void main() {
     await tap(t, find.text('洋葱炒鸡蛋').first);
     await tap(t, find.byTooltip('标记第4步'));
     await tap(t, find.byType(BackButton));
-    expect(find.text('第4步'), findsOneWidget);
+    expect(find.text('洋葱炒鸡蛋'), findsOneWidget);
+    expect(find.text('本餐菜谱'), findsNothing);
     await t.pumpWidget(const SizedBox());
   });
 
@@ -176,10 +262,7 @@ void main() {
       await tap(t, find.byType(BackButton));
       await tap(t, find.text('早餐'));
       await tap(t, find.text('菜谱'));
-      expect(
-        find.descendant(of: find.byTooltip('切换本餐'), matching: find.text('晚餐')),
-        findsOneWidget,
-      );
+      expect(find.byTooltip('切换本餐'), findsNothing);
       await tap(t, find.byTooltip('搜索菜谱'));
       await t.enterText(find.byType(TextField), '鸡蛋');
       await t.pump(const Duration(milliseconds: 350));
@@ -188,7 +271,7 @@ void main() {
       expect(find.text('搜索结果'), findsOneWidget);
       expect(find.text('本餐菜谱'), findsNothing);
       await tap(t, find.text('取消'));
-      expect(find.text('汤'), findsOneWidget);
+      expect(find.text('汤'), findsNothing);
       await t.pumpWidget(const SizedBox());
     },
   );
@@ -200,15 +283,17 @@ void main() {
       await mount(t, api);
       await tap(t, find.text('菜谱'));
       expect(find.byTooltip('切换本餐'), findsNothing);
-      expect(find.text('全部菜谱'), findsOneWidget);
+      expect(find.text('全部菜谱'), findsNothing);
       api.plans['1'] = meal('1', 'dinner');
-      await t.drag(find.text('本餐菜谱'), const Offset(0, 350));
+      await t.drag(find.text('洋葱炒鸡蛋'), const Offset(0, 350));
       await t.pumpAndSettle();
-      await tap(t, find.textContaining('去菜单加菜'));
+      expect(find.textContaining('去菜单加菜'), findsNothing);
+      await tap(t, find.text('餐桌'));
+      await tap(t, find.text('去选菜'));
       expect(find.byTooltip('选择洋葱炒鸡蛋'), findsOneWidget);
       await tap(t, find.byTooltip('选择洋葱炒鸡蛋'));
       await tap(t, find.text('加入餐桌'));
-      expect(find.textContaining('加入晚餐'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, '确认'), findsOneWidget);
       await t.pumpWidget(const SizedBox());
     },
   );
@@ -247,20 +332,19 @@ void main() {
     await start(t, Kitchen());
     await tap(t, find.byType(Checkbox));
     await tap(t, find.byType(BackButton));
-    await tap(t, find.text('菜谱'));
-    await tap(t, find.byTooltip('切换本餐'));
-    await tap(t, find.textContaining('· 夜宵'));
-    await tap(t, find.text('洋葱炒鸡蛋').first);
+    await tap(t, find.text('夜宵'));
+    await tap(t, find.text('查看菜谱'));
     expect(find.text('本餐备注 · 多葱'), findsOneWidget);
     expect(checked(t), isFalse);
     await tap(t, find.byType(BackButton));
-    await tap(t, find.text('洋葱炒鸡蛋').last);
+    await tap(t, find.text('菜谱'));
+    await tap(t, find.text('洋葱炒鸡蛋'));
     expect(find.textContaining('本餐备注'), findsNothing);
     expect(checked(t), isFalse);
     await tap(t, find.byType(BackButton));
-    await tap(t, find.byTooltip('切换本餐'));
-    await tap(t, find.textContaining('· 晚餐'));
-    await tap(t, find.text('洋葱炒鸡蛋').first);
+    await tap(t, find.text('餐桌'));
+    await tap(t, find.text('晚餐'));
+    await tap(t, find.text('查看菜谱'));
     expect(checked(t), isTrue);
     await t.pumpWidget(const SizedBox());
   });
@@ -318,7 +402,7 @@ void main() {
         expect(find.text('本餐备注 · 不加葱'), findsOneWidget);
       } else {
         await tap(t, find.text('菜谱'));
-        expect(find.text('夜宵'), findsOneWidget);
+        expect(find.text('夜宵'), findsNothing);
         expect(find.byTooltip('切换本餐'), findsNothing);
       }
       await t.pumpWidget(const SizedBox());

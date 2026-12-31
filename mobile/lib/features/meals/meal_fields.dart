@@ -13,7 +13,8 @@ String mealDay(String date, String? today) {
 }
 
 class KindPicker extends StatelessWidget {
-  const KindPicker(this.value, this.pick, {super.key});
+  const KindPicker(this.value, this.pick, {super.key, this.compact = false});
+  final bool compact;
   final String value;
   final ValueChanged<String> pick;
   @override
@@ -22,36 +23,108 @@ class KindPicker extends StatelessWidget {
     return LayoutBuilder(
       builder: (ctx, b) {
         final columns =
-            b.maxWidth >= 5 * (MediaQuery.textScalerOf(ctx).scale(17) * 2 + 18)
+            !compact &&
+                b.maxWidth >=
+                    5 * (MediaQuery.textScalerOf(ctx).scale(17) * 2 + 18)
             ? 5
             : 3;
-        return Wrap(
-          alignment: WrapAlignment.center,
-          children: [
-            for (final k in mealKinds.entries)
-              SizedBox(
-                width: b.maxWidth / columns - .1,
-                child: Semantics(
-                  selected: k.key == value,
-                  button: true,
-                  child: InkWell(
-                    onTap: () => pick(k.key),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 48),
-                      child: Center(
-                        child: Swash(
-                          horizontalPadding: 4,
-                          color: value == k.key ? s.accent : Colors.transparent,
-                          child: Text(k.value, style: s.heading(17)),
-                        ),
+        final buttons = [
+          for (final k in mealKinds.entries)
+            SizedBox(
+              width: (b.maxWidth - (compact ? 40 : 0)) / columns - .1,
+              child: Semantics(
+                selected: k.key == value,
+                button: true,
+                child: InkWell(
+                  onTap: () => pick(k.key),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Center(
+                      child: Swash(
+                        horizontalPadding: 4,
+                        color: value == k.key ? s.accent : Colors.transparent,
+                        child: Text(k.value, style: s.heading(17)),
                       ),
                     ),
                   ),
                 ),
               ),
-          ],
-        );
+            ),
+        ];
+        if (!compact) {
+          return Wrap(alignment: WrapAlignment.center, children: buttons);
+        }
+        return _KindPages(value, buttons);
       },
+    );
+  }
+}
+
+class _KindPages extends StatefulWidget {
+  const _KindPages(this.value, this.buttons);
+  final String value;
+  final List<Widget> buttons;
+
+  @override
+  State<_KindPages> createState() => _KindPagesState();
+}
+
+class _KindPagesState extends State<_KindPages> {
+  late final controller = PageController(
+    initialPage: mealKinds.keys.take(3).contains(widget.value) ? 0 : 1,
+    keepPage: false,
+  );
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: (MediaQuery.textScalerOf(context).scale(17) * 2 + 12).clamp(
+        48.0,
+        double.infinity,
+      ),
+      child: PageView(
+        controller: controller,
+        children: [
+          for (final first in [true, false])
+            Row(
+              textDirection: first ? TextDirection.ltr : TextDirection.rtl,
+              children: [
+                Expanded(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children:
+                        (first
+                                ? widget.buttons.take(3)
+                                : widget.buttons.skip(3))
+                            .toList(),
+                  ),
+                ),
+                SizedBox(
+                  width: 40,
+                  child: IconButton(
+                    tooltip: first ? '更多餐次类型' : '常用餐次类型',
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                      first ? Icons.chevron_right : Icons.chevron_left,
+                      size: 18,
+                    ),
+                    onPressed: () => controller.animateToPage(
+                      first ? 1 : 0,
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOut,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
     );
   }
 }

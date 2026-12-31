@@ -220,3 +220,26 @@ def test_flavor_conversion(kitchen):
     migrate(engine)
     d = c.get("dishes/1").json()
     assert d["rev"] == 2 and len(d["tags"]) == 1 and d["flavor"] is None
+
+
+def test_tag_order_updates_snapshot_and_checks_revisions(kitchen):
+    web, headers, c = kitchen
+    for name in ("快手", "蔬菜", "鸡蛋"):
+        assert c.post("tags", json={"name": name}).status_code == 201
+    data = {"markdown": "# 炒蛋", "tag_ids": ["1", "3"], "is_listed": True}
+    assert c.post("dishes", json=data).status_code == 201
+    before = c.get("menu")
+    body = {"items": [{"id": i, "rev": 1} for i in ("3", "1", "2")]}
+    assert web.put("tags/order", json=body).status_code == 403
+    for invalid in (body["items"][:2], [body["items"][0]] * 3):
+        assert c.put("tags/order", json={"items": invalid}).status_code == 409
+    result = web.put("tags/order", headers=headers, json=body)
+    assert result.status_code == 200
+    assert [t["id"] for t in result.json()] == ["3", "1", "2"]
+    assert c.put("tags/order", json=body).status_code == 409
+    after = c.get("menu", headers={"If-None-Match": before.headers["etag"]})
+    assert after.status_code == 200
+    assert [t["id"] for t in after.json()["tags"]] == ["3", "1", "2"]
+    assert [t["position"] for t in after.json()["items"][0]["tags"]] == [1, 2]
+    assert c.post("tags", json={"name": "新标签"}).json()["position"] == 4
+    assert [t["id"] for t in c.get("tags").json()] == ["3", "1", "2", "4"]

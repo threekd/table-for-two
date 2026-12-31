@@ -147,7 +147,7 @@ def write_package(db, config, user, archive, prefix, dish_id, body):
                 select(tags)
                 .join(dish_tags, dish_tags.c.tag_id == tags.c.id)
                 .where(dish_tags.c.dish_id == dish_id)
-                .order_by(tags.c.name_key)
+                .order_by(tags.c.position, tags.c.id)
             )
         ],
     )

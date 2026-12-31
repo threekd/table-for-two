@@ -30,8 +30,11 @@ Json egg(String note) => {
 class Plans extends MenuApi {
   final plans = <String, Json>{};
   final keys = <String>[];
+  final createdIds = <String, String>{};
+  String expectedKind = 'dinner';
   int patches = 0;
   bool lose = false;
+  bool otherCreated = false;
   int completions = 0;
   bool lostCompletion = false;
   bool uploadFails = false;
@@ -45,10 +48,19 @@ class Plans extends MenuApi {
   @override
   Future<Json> createMeal(Session session, String key, Json data) async {
     keys.add(key);
-    expect(data['kind'], 'dinner');
+    expect(data['kind'], expectedKind);
+    if (otherCreated) {
+      plans['1'] = meal('1', expectedKind);
+      throw const AccountError('已点菜', 409, 'meal_exists');
+    }
+    final id = createdIds.putIfAbsent(key, () => (plans.length + 1).toString());
     final result = plans.putIfAbsent(
-      '1',
-      () => meal('1', 'dinner', items: [egg('')]),
+      id,
+      () => {
+        ...meal(id, expectedKind, items: [egg('')]),
+        'meal_date': data['meal_date'] ?? '2026-01-01',
+        'note': data['note'],
+      },
     );
     if (lose) {
       lose = false;
@@ -106,6 +118,7 @@ class Plans extends MenuApi {
         throw const AccountError('冲突', 409, 'revision_conflict');
       }
       row['rev']++;
+      if (data.containsKey('note')) row['note'] = data['note'];
       if (data['edit'] != null) {
         row['items'] = [
           {...row['items'][0] as Json, ...data['edit'][0] as Json},
@@ -152,37 +165,125 @@ void main() {
     final time = DateTime.utc(2026, 1, 1, 4);
     expect(suggestedKind('Asia/Shanghai', instant: time), 'lunch');
     expect(suggestedKind('UTC', instant: time), 'late_night');
+    expect(
+      suggestedKind('UTC', instant: time, includeLateNight: false),
+      'dinner',
+    );
+  });
+  testWidgets('menu opens common kinds directly and submits a swiped choice', (
+    t,
+  ) async {
+    final api = Plans()..expectedKind = 'late_night';
+    await mount(t, api);
+    await tap(t, find.byTooltip('选择洋葱炒鸡蛋'));
+    await tap(t, find.text('加入餐桌'));
+    expect(find.text('新建餐次'), findsNothing);
+    for (final label in ['早餐', '午餐', '晚餐']) {
+      expect(find.text(label).hitTestable(), findsOneWidget);
+    }
+    for (final label in ['夜宵', '其他']) {
+      expect(find.text(label).hitTestable(), findsNothing);
+    }
+    await t.fling(find.text('午餐'), const Offset(-280, 0), 1200);
+    await t.pumpAndSettle();
+    expect(find.text('其他').hitTestable(), findsOneWidget);
+    await tap(t, find.text('夜宵'));
+    await tap(t, find.widgetWithText(FilledButton, '确认'));
+    expect(api.plans['1']?['kind'], 'late_night');
+    await t.pumpWidget(const SizedBox());
   });
   testWidgets('empty table makes ordering the primary action', (t) async {
     await mount(t, Plans());
     await tap(t, find.text('餐桌'));
     expect(find.widgetWithText(FilledButton, '去菜单点餐'), findsOneWidget);
-    expect(find.widgetWithText(TextButton, '新建餐次'), findsOneWidget);
+    expect(find.text('新建餐次'), findsNothing);
     await tap(t, find.text('去菜单点餐'));
     expect(find.text('洋葱炒鸡蛋'), findsOneWidget);
   });
-  testWidgets('previewing another meal does not change the destination', (
-    t,
-  ) async {
-    final api = Plans();
-    api.plans['1'] = meal('1', 'dinner', items: [egg('原备注')]);
-    api.plans['2'] = meal(
-      '2',
-      'lunch',
-      items: [
-        {...egg('预览午餐'), 'dish_id': '2', 'name': '小炒茄子'},
-      ],
+  testWidgets(
+    'changing kind matches the active meal without a destination picker',
+    (t) async {
+      final api = Plans();
+      api.plans['1'] = meal('1', 'dinner', items: [egg('原备注')]);
+      api.plans['2'] = meal(
+        '2',
+        'lunch',
+        items: [
+          {...egg('预览午餐'), 'dish_id': '2', 'name': '小炒茄子'},
+        ],
+      );
+      await mount(t, api);
+      await tap(t, find.byTooltip('选择洋葱炒鸡蛋'));
+      await tap(t, find.text('加入餐桌'));
+      await t.tap(find.text('晚餐').first);
+      await t.pumpAndSettle();
+      expect(find.text('查看餐桌'), findsOneWidget);
+      expect(find.text('预览午餐'), findsNothing);
+      await t.tap(find.text('午餐').first);
+      await t.pumpAndSettle();
+      expect(find.text('预览午餐'), findsOneWidget);
+      expect(find.text('查看餐桌'), findsNothing);
+      expect(find.byTooltip('选中晚餐'), findsNothing);
+      expect(api.keys, isEmpty);
+      expect(api.patches, 0);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'changing the kind creates only on confirm and preserves existing meals',
+    (t) async {
+      final api = Plans()..expectedKind = 'breakfast';
+      api.plans['1'] = meal('1', 'dinner');
+      api.plans['2'] = meal('2', 'breakfast')..['status'] = 'completed';
+      await mount(t, api);
+      await tap(t, find.byTooltip('选择洋葱炒鸡蛋'));
+      await tap(t, find.text('加入餐桌'));
+      await tap(t, find.text('早餐').first);
+      expect(api.keys, isEmpty);
+      await tap(t, find.widgetWithText(FilledButton, '确认'));
+      expect(api.plans['3']?['kind'], 'breakfast');
+      expect(api.patches, 0);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  for (final exists in [true, false]) {
+    testWidgets(
+      'changing date resolves only the same day and kind, existing=$exists',
+      (t) async {
+        final api = Plans();
+        api.plans['1'] = meal('1', 'dinner');
+        if (exists) {
+          api.plans['2'] = meal('2', 'dinner')..['meal_date'] = '2025-12-31';
+        }
+        await mount(t, api);
+        await tap(t, find.byTooltip('选择洋葱炒鸡蛋'));
+        await tap(t, find.text('加入餐桌'));
+        await tap(t, find.text('今天 · 1月1日'));
+        await tap(t, find.byIcon(Icons.chevron_left).last);
+        await tap(t, find.text('31'));
+        expect(api.keys, isEmpty);
+        await tap(t, find.widgetWithText(FilledButton, '确认'));
+        expect(api.plans['1']?['item_count'], 0);
+        expect(api.plans['2']?['meal_date'], '2025-12-31');
+        expect(api.plans['2']?['item_count'], 1);
+        expect(api.patches, exists ? 1 : 0);
+        expect(api.keys.length, exists ? 0 : 1);
+        await t.pumpWidget(const SizedBox());
+      },
     );
+  }
+  testWidgets('concurrent first order refreshes before appending', (t) async {
+    final api = Plans()..otherCreated = true;
     await mount(t, api);
     await tap(t, find.byTooltip('选择洋葱炒鸡蛋'));
     await tap(t, find.text('加入餐桌'));
-    await tap(t, find.byTooltip('选中晚餐'));
-    expect(find.text('查看餐桌'), findsOneWidget);
-    expect(find.text('预览午餐'), findsNothing);
-    await tap(t, find.text('已有 1 道').first);
-    expect(find.text('预览午餐'), findsOneWidget);
-    expect(find.text('查看餐桌'), findsOneWidget);
+    await tap(t, find.widgetWithText(FilledButton, '确认'));
+    expect(find.text('这顿饭已有人点菜，请核对后确认'), findsOneWidget);
     expect(api.patches, 0);
+    await tap(t, find.widgetWithText(FilledButton, '确认'));
+    expect(api.patches, 1);
+    expect(api.keys.length, 1);
+    expect(api.plans.length, 1);
     await t.pumpWidget(const SizedBox());
   });
   testWidgets('all skipped can be restored on a small phone', (t) async {
@@ -237,7 +338,7 @@ void main() {
       await mount(tester, api);
       await tap(tester, find.byTooltip('选择洋葱炒鸡蛋'));
       await tap(tester, find.text('加入餐桌'));
-      await tap(tester, find.text('新建晚餐并加入 1 道'));
+      await tap(tester, find.widgetWithText(FilledButton, '确认'));
       expect(api.keys.length, 1);
       await tap(tester, find.text('用原请求核对'));
       expect(api.keys.length, 2);
@@ -263,12 +364,10 @@ void main() {
       await tester.pumpAndSettle();
       await tap(tester, find.text('夜宵'));
       await tap(tester, find.text('去选菜'));
-      await tap(tester, find.text('取消'));
-      await tap(tester, find.text('去选菜'));
-      await tap(tester, find.text('把 1 道改到夜宵'));
+      expect(find.text('把 1 道改到夜宵'), findsNothing);
       await tap(tester, find.text('加入餐桌'));
       expect(api.patches, 0);
-      await tap(tester, find.text('加入夜宵 · 1 道'));
+      await tap(tester, find.widgetWithText(FilledButton, '确认'));
       expect(api.plans['1']!['item_count'], 0);
       expect(api.plans['2']!['item_count'], 1);
       expect(find.byTooltip('编辑洋葱炒鸡蛋'), findsOneWidget);

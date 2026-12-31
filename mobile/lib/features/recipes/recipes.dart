@@ -12,7 +12,9 @@ class Dish {
   final String id, name;
   final String? categoryId;
   final List<String> allIngredients;
-  final Set<String> tagIds;
+  final Map<String, String> tagNames;
+  final Map<String, int> tagPositions;
+  late final Set<String> tagIds = tagNames.keys.toSet();
   final bool hasSteps, listed, simple;
   final bool? favorite;
   final List<String> ingredients;
@@ -24,9 +26,14 @@ class Dish {
   Dish(Json data)
     : id = data['id'],
       categoryId = data['category']?['id'],
-      tagIds = {
+      tagPositions = {
         for (final tag in data['tags'] ?? [])
-          if (tag['id'] is String) tag['id'] as String,
+          if (tag['id'] is String && tag['position'] is int)
+            tag['id'] as String: tag['position'] as int,
+      },
+      tagNames = {
+        for (final tag in data['tags'] ?? [])
+          if (tag['id'] is String) tag['id'] as String: tag['name'] as String,
       },
       allIngredients =
           ((data['ingredients'] ?? data['main_ingredients']) as List)

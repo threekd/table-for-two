@@ -231,11 +231,15 @@ void main() {
         final marker = {
           '菜单': '今天想吃什么？',
           '餐桌': '查看食记',
-          '菜谱': '全部菜谱',
+          '菜谱': '搜索菜谱',
           '食记': '食记日历',
         }[entry]!;
         expect(
-          entry == '食记' ? find.byTooltip('筛选食记') : find.text(marker),
+          entry == '食记'
+              ? find.byTooltip('筛选食记')
+              : entry == '菜谱'
+              ? find.byTooltip(marker)
+              : find.text(marker),
           findsOneWidget,
         );
       }

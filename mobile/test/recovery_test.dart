@@ -265,7 +265,7 @@ void main() {
       expect(find.text('洋葱'), findsOneWidget);
       expect(find.text('已选 1 道菜'), findsOneWidget);
       await tap(t, find.text('加入餐桌'));
-      await tap(t, find.text('新建晚餐并加入 1 道'));
+      await tap(t, find.widgetWithText(FilledButton, '确认'));
       expect(api.keys, hasLength(1));
       await t.pumpWidget(const SizedBox());
     });
@@ -280,11 +280,9 @@ void main() {
       await back(t);
       await tap(t, find.text('夜宵'));
       await tap(t, find.text('去选菜'));
-      await tap(t, find.text('取消'));
-      await tap(t, find.text('去选菜'));
-      await tap(t, find.text('把 1 道改到夜宵'));
+      expect(find.text('把 1 道改到夜宵'), findsNothing);
       await tap(t, find.text('加入餐桌'));
-      await tap(t, find.text('加入夜宵 · 1 道'));
+      await tap(t, find.widgetWithText(FilledButton, '确认'));
       expect(api.plans['1']!['item_count'], 0);
       expect(api.plans['2']!['item_count'], 1);
       await t.pumpWidget(const SizedBox());

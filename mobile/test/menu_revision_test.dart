@@ -151,24 +151,63 @@ void main() {
       await t.pumpWidget(const SizedBox());
     },
   );
-  testWidgets('switching destinations protects a new meal note', (t) async {
-    final api = Plans();
-    api.plans['1'] = meal('1', 'dinner', items: [egg('原备注')]);
-    await mount(t, api);
-    await tap(t, find.byTooltip('选择洋葱炒鸡蛋'));
-    await tap(t, find.text('加入餐桌'));
-    await tap(t, find.text('新建餐次'));
-    await tap(t, find.text('添加整餐备注'));
-    await t.enterText(find.byType(TextField).last, '晚点吃');
-    await tap(t, find.text('今天 · 晚餐').last);
-    await tap(t, find.text('继续编辑'));
-    expect(find.text('晚点吃'), findsOneWidget);
-    await tap(t, find.text('今天 · 晚餐').last);
-    await tap(t, find.text('放弃并切换'));
-    expect(find.text('餐桌已有'), findsOneWidget);
-    expect(api.patches, 0);
-    await t.pumpWidget(const SizedBox());
+  test('meal note merge respects whole lines, limits and reconciliation', () {
+    Meal withNote(String note) => Meal({...meal('1', 'dinner'), 'note': note});
+    final current = withNote('少盐\n晚点吃');
+    DraftChanges merge(String text) =>
+        DraftChanges([], current, {}, {}, mealNote: text);
+    expect(merge('少盐').hasChanges, isFalse);
+    expect(merge('少').patch['note'], '少盐\n晚点吃\n少');
+    expect(merge('微辣').matches(current), isFalse);
+    expect(merge('微辣').matches(withNote('少盐\n晚点吃\n微辣')), isTrue);
+    expect(merge('辣' * 2000).tooLong, isTrue);
   });
+  testWidgets(
+    'undo restores the last dish and meal note, clearing resets both',
+    (t) async {
+      await mount(t, Plans());
+      await tap(t, find.byTooltip('选择洋葱炒鸡蛋'));
+      await tap(t, find.text('已选 1 道菜'));
+      await t.enterText(find.byKey(const ValueKey('meal-note')), '早点吃');
+      await tap(t, find.byTooltip('移除洋葱炒鸡蛋').last);
+      await tap(t, find.text('撤销'));
+      expect(find.text('早点吃'), findsOneWidget);
+      await tap(t, find.text('清空'));
+      await tap(t, find.text('确认清空'));
+      await tap(t, find.byTooltip('选择洋葱炒鸡蛋'));
+      await tap(t, find.text('已选 1 道菜'));
+      expect(find.text('早点吃'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  for (final existing in [false, true]) {
+    testWidgets('draft meal note is sent once with existing=$existing', (
+      t,
+    ) async {
+      final api = Plans();
+      if (existing) api.plans['1'] = {...meal('1', 'dinner'), 'note': '少盐'};
+      await mount(t, api);
+      await tap(t, find.byTooltip('选择洋葱炒鸡蛋'));
+      await tap(t, find.text('已选 1 道菜'));
+      expect(find.text('添加整餐备注'), findsOneWidget);
+      await t.enterText(find.byKey(const ValueKey('meal-note')), '晚点吃');
+      await tap(t, find.byTooltip('收起清单'));
+      await tap(t, find.text('已选 1 道菜'));
+      expect(find.text('晚点吃'), findsOneWidget);
+      await tap(t, find.text('加入餐桌 · 1 道菜'));
+      expect(find.text('新建餐次'), findsNothing);
+      expect(find.text('添加整餐备注'), findsNothing);
+      await tap(t, find.widgetWithText(FilledButton, '确认'));
+      expect(api.plans.length, 1);
+      expect(api.patches, existing ? 1 : 0);
+      expect(api.plans['1']?['note'], existing ? '少盐\n晚点吃' : '晚点吃');
+      await tap(t, find.text('菜单'));
+      await tap(t, find.byTooltip('选择洋葱炒鸡蛋'));
+      await tap(t, find.text('已选 1 道菜'));
+      expect(find.text('晚点吃'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
   testWidgets('all duplicates allow viewing the table without a patch', (
     t,
   ) async {
@@ -198,12 +237,12 @@ void main() {
       await tap(t, find.text('用本次备注替换餐桌备注'));
       api.plans['1']!['rev'] = 2;
       api.plans['1']!['items'] = [egg('另一份备注')];
-      await tap(t, find.text('确认更新 1 道'));
+      await tap(t, find.widgetWithText(FilledButton, '确认'));
       expect(find.text('查看餐桌'), findsOneWidget);
       expect(find.textContaining('另一份备注'), findsWidgets);
       expect(api.patches, 1);
       await tap(t, find.text('用本次备注替换餐桌备注'));
-      await tap(t, find.text('确认更新 1 道'));
+      await tap(t, find.widgetWithText(FilledButton, '确认'));
       expect(api.patches, 2);
       expect((api.plans['1']!['items'] as List).first['note'], '少油');
       await t.pumpWidget(const SizedBox());

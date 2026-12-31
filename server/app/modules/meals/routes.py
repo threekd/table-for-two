@@ -12,7 +12,16 @@ from app.modules.catalog.taxonomy import Id
 from app.modules.identity.routes import check_session
 from app.modules.identity.security import Problem, digest, now
 
-from .models import Abandon, Day, Meal, MealChange, MealCreate, MealPage, Overview, Status
+from .models import (
+    Abandon,
+    Day,
+    Meal,
+    MealChange,
+    MealCreate,
+    MealPage,
+    Overview,
+    Status,
+)
 from .read import detail, find, page, today
 
 router = APIRouter(prefix="/meals")
@@ -216,6 +225,21 @@ def create(
             return detail(db, prior.id)
         current = today(db)
         check_day(data.meal_date, current)
+        # Keep legacy manual creation available. Automatic menu submissions
+        # must check the slot in the write transaction, after replay handling.
+        if request.headers.get("X-Meal-If-Absent") == "1":
+            existing = db.scalar(
+                select(meals.c.id)
+                .where(
+                    meals.c.meal_date == (data.meal_date or current),
+                    meals.c.kind == data.kind,
+                    meals.c.status == "active",
+                    meals.c.abandoned_at.is_(None),
+                )
+                .limit(1)
+            )
+            if existing is not None:
+                raise Problem(409, "meal_exists", "这顿饭已有人点菜，请核对后加入")
         check_additions(db, data.items, "items", set())
         stamp = now()
         meal_id = db.scalar(

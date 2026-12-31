@@ -8126,6 +8126,48 @@
         "summary": "Add Tags"
       }
     },
+    "/api/v1/tags/order": {
+      "put": {
+        "operationId": "order_tags_api_v1_tags_order_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Order"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Taxon"
+                  },
+                  "title": "Response Order Tags Api V1 Tags Order Put",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Order Tags"
+      }
+    },
     "/api/v1/tags/{item_id}": {
       "patch": {
         "operationId": "rename_tags_api_v1_tags__item_id__patch",

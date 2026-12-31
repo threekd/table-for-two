@@ -4,7 +4,7 @@ import { computed, ref, nextTick } from "vue";
 import { Check, Plus, X } from "@lucide/vue";
 import { request } from "../account/api";
 import type { Taxon } from "../editor/types";
-import { key, tint, frequent } from "./catalog";
+import { key, tint } from "./catalog";
 const props = defineProps<{
   items: Taxon[];
   csrf: string;
@@ -20,8 +20,7 @@ const q = ref(""),
   error = ref(""),
   expand = ref(false);
 const results = computed(() => {
-  const all = props.items.filter((t) => key(t.name).includes(key(q.value)));
-  return props.category ? all : all.sort(frequent);
+  return props.items.filter((t) => key(t.name).includes(key(q.value)));
 });
 const shown = computed(() =>
   props.inline && !q.value && !expand.value

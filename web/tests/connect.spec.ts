@@ -483,6 +483,30 @@ test("create, join, reload, reject reuse and sign in again", async ({
   await page.getByTitle("天蓝").click();
   await page.getByTitle("保存名称").click();
   await expect(page.getByTitle("编辑 周末")).toBeVisible();
+  const tagRows = page.locator(".tax-list:not(.side) .tax-line");
+  const topTag = tagRows.first().locator(".tax-label");
+  const originalTop = await topTag.textContent();
+  await page.getByTitle("拖动排序 周末").dragTo(tagRows.first(), {
+    targetPosition: { x: 60, y: 5 },
+  });
+  await expect(topTag).toHaveText("周末");
+  await page.screenshot({ path: "../.local/tag-order-draft.png" });
+  await action("撤销");
+  await expect(topTag).toHaveText(originalTop!);
+  await action("重做");
+  await action("保存排序");
+  await expect(page.getByText("保存排序")).toHaveCount(0);
+  await action("关闭");
+  await action("标签");
+  await action("管理标签");
+  await expect(topTag).toHaveText("周末");
+  await page.getByPlaceholder("搜索标签").fill("周末");
+  await expect(tagRows.locator(".grip")).toHaveCount(0);
+  await page.getByPlaceholder("搜索标签").clear();
+  await page.getByLabel("标签排序方式").selectOption("frequent");
+  await expect(tagRows.locator(".grip")).toHaveCount(0);
+  await page.getByLabel("标签排序方式").selectOption("manual");
+  await expect(topTag).toHaveText("周末");
   await page.screenshot({ path: "../.local/w03-tags.png" });
   await action("关闭");
   await page.getByTitle("列表视图").click();
@@ -506,7 +530,7 @@ test("create, join, reload, reject reuse and sign in again", async ({
   await page.getByPlaceholder("搜索或新增标签").press("Enter");
   await expect(page.locator(".chosen").getByText("刚创建")).toBeVisible();
   await action("完成");
-  await expect(page.locator(".tags").first()).toContainText("刚创建");
+  await expect(page.locator(".tags").first()).toHaveAttribute("title", /刚创建$/);
   const checks = page.locator(".dishline input[type=checkbox]");
   await checks.first().click();
   await checks.last().click({ modifiers: ["Shift"] });

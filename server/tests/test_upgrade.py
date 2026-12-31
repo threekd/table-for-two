@@ -8,7 +8,7 @@ import pytest
 from conftest import family
 from fastapi.testclient import TestClient
 from PIL import Image
-from sqlalchemy import event, false, select, text
+from sqlalchemy import event, false, null, select, text
 from test_catalog import defaults
 from test_exchange import decide, old, upload
 
@@ -63,6 +63,7 @@ def test_upgrade_and_legacy_archive(tmp_path, monkeypatch):
                 ),
             )
             legacy.setattr("app.modules.catalog.routes.is_simple", lambda *_: False)
+            legacy.setattr("app.modules.catalog.routes.tag_position", null())
             info = upload(clients, old).json()
             assert upload(clients, old, decision=decide(info)).status_code == 201
         media_id, data = picture(phone)
@@ -87,7 +88,7 @@ def test_upgrade_and_legacy_archive(tmp_path, monkeypatch):
         migrate(engine)
         assert before == original_rows(path)
         summary, keys = inventory(path)
-        assert summary["schema"] == "009" and len(keys) == 1
+        assert summary["schema"] == "010" and len(keys) == 1
         assert all(summary["counts"][name] == 0 for name in ADDITIONS)
         assert phone.get("me").is_success and admin.get("me").is_success
         assert phone.get("dishes/1/imports/1/original").content == old
@@ -140,7 +141,7 @@ def test_ddl_failure_rolls_back_and_blocks_startup(tmp_path):
     fresh.dispose()
     assert structure(clean) == structure(path)
     with closing(sqlite3.connect(clean)) as db:
-        assert schema(db) == "009"
+        assert schema(db) == "010"
         assert db.execute(
             "SELECT count(*) FROM sqlite_master WHERE type='table' AND name NOT IN ('alembic_version','sqlite_sequence')"
         ).fetchone() == (19,)
@@ -233,7 +234,7 @@ def test_constraints_queries_and_full_archive(kitchen, tmp_path):
     backup(path, archive)
     with ZipFile(archive) as z:
         manifest = json.loads(z.read("manifest.json"))
-        assert manifest["schema"] == "009"
+        assert manifest["schema"] == "010"
         assert [manifest["counts"][t] for t in ADDITIONS] == [1, 3, 2, 1, 1]
     target = tmp_path / "restored" / "copy.db"
     target.parent.mkdir()
@@ -360,7 +361,7 @@ def test_wrong_manifest_rejected_before_restore(kitchen, tmp_path, field):
     assert not list(target.iterdir())
 
 
-@pytest.mark.parametrize("version", ["004", "005", "006", "007", "008"])
+@pytest.mark.parametrize("version", ["004", "005", "006", "007", "008", "009"])
 def test_restore_with_tags(tmp_path, version):
     path = tmp_path / "before.db"
     engine = database(path)
@@ -381,7 +382,7 @@ def test_restore_with_tags(tmp_path, version):
     migrate(engine)
     engine.dispose()
     with closing(sqlite3.connect(target / "family.sqlite3")) as db:
-        assert schema(db) == "009"
+        assert schema(db) == "010"
         assert db.execute("SELECT name,rev,tone FROM tags").fetchall() == [
             ("A", 2, None)
         ]

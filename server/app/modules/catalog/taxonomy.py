@@ -13,6 +13,7 @@ from app.modules.identity.security import Problem, key, now
 
 tags = original_tags.to_metadata(MetaData())
 tags.append_column(Column("tone", Integer))
+tags.append_column(Column("position", Integer))
 router = APIRouter()
 Id = Annotated[str, StringConstraints(pattern=r"^[1-9][0-9]{0,17}$")]
 
@@ -76,7 +77,7 @@ def ordered(db, table):
         taxon(t)
         for t in db.execute(
             select(table).order_by(
-                table.c.position if table is categories else table.c.name_key,
+                table.c.position,
                 table.c.id,
             )
         )
@@ -109,11 +110,9 @@ def store(request, table, data, i=None):
         stamp = now()
         if i is None:
             stmt = table.insert().values(created_at=stamp)
-            if table is categories:
-                stmt = stmt.values(
-                    position=(db.scalar(select(func.max(categories.c.position))) or 0)
-                    + 1
-                )
+            stmt = stmt.values(
+                position=(db.scalar(select(func.max(table.c.position))) or 0) + 1
+            )
         else:
             stmt = table.update().where(table.c.id == i).values(rev=data.rev + 1)
         if data.tone is not None:
@@ -157,23 +156,22 @@ def register(table):
             raise Problem(422, "validation_failed", "标签不支持转移")
         return change(request, table, int(item_id), data)
 
-
-@router.put("/categories/order")
-def order(request: Request, data: Order) -> list[Taxon]:
-    with transaction(request.app.state.engine, write=True) as db:
-        check_session(request, db)
-        current = ordered(db, categories)
-        if len(current) != len(data.items) or {t.id: t.rev for t in current} != {
-            t.id: t.rev for t in data.items
-        }:
-            conflict()
-        for pos, item in enumerate(data.items, 1):
-            db.execute(
-                categories.update()
-                .where(categories.c.id == int(item.id), categories.c.position != pos)
-                .values(position=pos, rev=item.rev + 1, updated_at=now())
-            )
-        return ordered(db, categories)
+    @router.put(path + "/order", name="order" if table is categories else "order_tags")
+    def order(request: Request, data: Order) -> list[Taxon]:
+        with transaction(request.app.state.engine, write=True) as db:
+            check_session(request, db)
+            current = ordered(db, table)
+            if len(current) != len(data.items) or {t.id: t.rev for t in current} != {
+                t.id: t.rev for t in data.items
+            }:
+                conflict()
+            for pos, item in enumerate(data.items, 1):
+                db.execute(
+                    table.update()
+                    .where(table.c.id == int(item.id), table.c.position != pos)
+                    .values(position=pos, rev=item.rev + 1, updated_at=now())
+                )
+            return ordered(db, table)
 
 
 def change(request, table, i, data):

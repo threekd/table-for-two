@@ -48,25 +48,30 @@ const {
   undoStack,
   redoStack,
 } = useOrder();
+const baseline = ref<Taxon[]>([]);
 watch(
   () => props.items,
   (v) => {
-    if (!dirty.value)
+    if (!dirty.value) {
+      baseline.value = v;
       reset([
         { category_id: null, order_version: "", ids: v.map((t) => t.id) },
       ]);
+    }
   },
   { immediate: true },
 );
 watch(dirty, (v) => emit("dirty", v));
 async function commit() {
   await run(async () => {
-    await request(
-      "categories/order",
+    const saved = await request<Taxon[]>(
+      path.value + "/order",
       "PUT",
-      { items: rows.value.map(({ id, rev }) => ({ id, rev })) },
+      { items: ordered.value.map(({ id, rev }) => ({ id, rev })) },
       props.csrf,
     );
+    const counts = new Map(baseline.value.map((t) => [t.id, t.dish_count]));
+    baseline.value = saved.map((t) => ({ ...t, dish_count: counts.get(t.id) }));
     reset(groups.value);
   });
 }
@@ -78,7 +83,7 @@ const query = ref(""),
   shade = ref(0),
   busy = ref(false),
   error = ref(""),
-  byName = ref(false),
+  sort = ref("manual"),
   unused = ref(false);
 const menu = ref<Taxon>(),
   anchor = ref<HTMLElement>(),
@@ -87,21 +92,36 @@ const menu = ref<Taxon>(),
   input = ref<HTMLInputElement>();
 const label = computed(() => (props.tags ? "标签" : "分类"));
 const path = computed(() => (props.tags ? "tags" : "categories"));
-const rows = computed(() =>
-  props.tags
-    ? props.items
-        .filter(
-          (t) =>
-            (!unused.value || !t.dish_count) &&
-            key(t.name).includes(key(query.value)),
-        )
-        .sort(
-          byName.value ? (a, b) => nameOrder.compare(a.name, b.name) : frequent,
-        )
-    : dirty.value
-      ? groups.value[0].ids.map((id) => props.items.find((t) => t.id === id)!)
-      : props.items,
+const manual = computed(
+  () =>
+    !props.tags ||
+    (sort.value === "manual" && !unused.value && !key(query.value)),
 );
+const canMove = computed(
+  () =>
+    !props.sidebar &&
+    manual.value &&
+    !busy.value &&
+    !editing.value &&
+    !removing.value,
+);
+const ordered = computed(() => {
+  if (!dirty.value) return baseline.value;
+  const byId = new Map(baseline.value.map((t) => [t.id, t]));
+  return groups.value[0].ids.map((id) => byId.get(id)!);
+});
+const rows = computed(() => {
+  if (manual.value) return ordered.value;
+  const filtered = ordered.value.filter(
+    (t) =>
+      (!unused.value || !t.dish_count) &&
+      key(t.name).includes(key(query.value)),
+  );
+  if (sort.value === "name")
+    return filtered.sort((a, b) => nameOrder.compare(a.name, b.name));
+  if (sort.value === "frequent") return filtered.sort(frequent);
+  return filtered;
+});
 async function run(fn: () => Promise<void>) {
   if (busy.value) return;
   busy.value = true;
@@ -162,6 +182,7 @@ function save(stay = false) {
   });
 }
 function move(id: string, to: number) {
+  if (!canMove.value) return;
   const items = rows.value.map(({ id, rev }) => ({ id, rev })),
     from = items.findIndex((t) => t.id === id);
   menu.value = undefined;
@@ -201,15 +222,20 @@ function remove() {
       <template v-if="tags"
         ><input
           v-model="query"
-          :disabled="!!editing"
+          :disabled="!!editing || dirty || busy"
           type="search"
           placeholder="搜索标签"
-        /><select v-model="unused" :disabled="!!editing">
+        /><select v-model="unused" :disabled="!!editing || dirty || busy">
           <option :value="false">全部标签</option>
           <option :value="true">未使用</option></select
-        ><select v-model="byName">
-          <option :value="false">使用最多</option>
-          <option :value="true">按名称</option>
+        ><select
+          v-model="sort"
+          aria-label="标签排序方式"
+          :disabled="!!editing || dirty || busy"
+        >
+          <option value="manual">自定义排序</option>
+          <option value="frequent">使用最多</option>
+          <option value="name">按名称</option>
         </select></template
       >
       <button
@@ -221,7 +247,13 @@ function remove() {
         <Plus />新增{{ label }}
       </button>
     </div>
-    <div v-if="!sidebar && !tags && (dirty || redoStack.length)" class="line">
+    <small v-if="tags && !manual"
+      >切换到全部标签、清空搜索并选择自定义排序后，可拖动左侧手柄。</small
+    >
+    <div
+      v-if="!sidebar && manual && !editing && (dirty || redoStack.length)"
+      class="line"
+    >
       <button :disabled="!undoStack.length || busy" @click="step()">撤销</button
       ><button :disabled="!redoStack.length || busy" @click="step(true)">
         重做</button
@@ -288,6 +320,7 @@ function remove() {
             after: mark === rows.length && i === rows.length - 1,
           }"
           @dragover.prevent="
+            canMove &&
             drag &&
             (mark =
               i +
@@ -301,9 +334,14 @@ function remove() {
           @drop.prevent="drop"
         >
           <span
-            v-if="!tags && !sidebar"
+            v-if="!sidebar && manual"
             class="grip"
-            :draggable="!busy"
+            :draggable="canMove"
+            :title="'拖动排序 ' + t.name"
+            :aria-label="'调整顺序 ' + t.name"
+            :tabindex="canMove ? 0 : -1"
+            @keydown.up.prevent="move(t.id, i - 1)"
+            @keydown.down.prevent="move(t.id, i + 1)"
             @dragstart="
               drag = t.id;
               $event.dataTransfer?.setData('text/plain', t.id);
@@ -332,13 +370,13 @@ function remove() {
           >
           <template v-if="tags"
             ><button
-              :disabled="busy || !!editing"
+              :disabled="busy || !!editing || dirty"
               :title="'编辑 ' + t.name"
               @click="edit(t)"
             >
               <Pencil /></button
             ><button
-              :disabled="busy || !!editing"
+              :disabled="busy || !!editing || dirty"
               :title="'删除 ' + t.name"
               @click="ask(t)"
             >

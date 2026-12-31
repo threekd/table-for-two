@@ -24,10 +24,12 @@ class MenuDraft extends ChangeNotifier {
     if (length > 0) notifyListeners();
   }
 
+  String mealNote = '';
   final _items = <String, Pick>{};
   int get length => _items.length;
   List<Pick> get picks => List.unmodifiable(_items.values);
-  void removeSubmitted(Map<String, String> submitted) {
+  void removeSubmitted(Map<String, String> submitted, String? sentNote) {
+    if (mealNote.trim() == sentNote) mealNote = '';
     _items.removeWhere((id, pick) => submitted[id] == pick.note);
     notifyListeners();
   }
@@ -36,10 +38,12 @@ class MenuDraft extends ChangeNotifier {
   String? note(String id) => _items[id]?.note;
   void toggle(Dish dish) {
     if (_items.remove(dish.id) == null) _items[dish.id] = Pick(dish);
+    if (_items.isEmpty) mealNote = '';
     notifyListeners();
   }
 
-  void restore(Pick pick, int at) {
+  void restore(Pick pick, int at, {String mealNote = ''}) {
+    if (_items.isEmpty) this.mealNote = mealNote;
     if (contains(pick.dish.id)) return;
     final entries = _items.entries.toList()
       ..insert(at.clamp(0, length), MapEntry(pick.dish.id, pick));
@@ -51,6 +55,7 @@ class MenuDraft extends ChangeNotifier {
 
   void clear() {
     _items.clear();
+    mealNote = '';
     notifyListeners();
   }
 }
@@ -60,8 +65,9 @@ void togglePick(BuildContext context, MenuDraft draft, Dish dish) {
   final at = old.indexWhere((p) => p.dish.id == dish.id);
   final messenger = ScaffoldMessenger.of(context);
   messenger.removeCurrentSnackBar();
+  final mealNote = draft.mealNote;
   draft.toggle(dish);
-  if (at < 0 || old[at].note.isEmpty) return;
+  if (at < 0 || (old[at].note.isEmpty && mealNote == draft.mealNote)) return;
   messenger.showSnackBar(
     SnackBar(
       duration: const Duration(seconds: 5),
@@ -69,7 +75,7 @@ void togglePick(BuildContext context, MenuDraft draft, Dish dish) {
       action: SnackBarAction(
         label: '撤销',
         onPressed: () {
-          if (context.mounted) draft.restore(old[at], at);
+          if (context.mounted) draft.restore(old[at], at, mealNote: mealNote);
         },
       ),
     ),
@@ -210,7 +216,9 @@ class _Picks extends StatefulWidget {
 class _PicksState extends State<_Picks> {
   Timer? timer;
   List<(Pick, int)> removedBatch = [];
+  String removedNote = '';
   void clearInvalid() {
+    removedNote = draft.mealNote;
     timer?.cancel();
     removedBatch = [
       for (final e in draft.picks.indexed)
@@ -239,12 +247,13 @@ class _PicksState extends State<_Picks> {
     if (item == null) return;
     timer?.cancel();
     setState(() => removed = null);
-    draft.restore(item, at);
+    draft.restore(item, at, mealNote: removedNote);
   }
 
   void remove(Pick item) {
     timer?.cancel();
     removedBatch = [];
+    removedNote = draft.mealNote;
     at = draft.picks.indexOf(item);
     setState(() => removed = item);
     draft.toggle(item.dish);
@@ -357,6 +366,22 @@ class _PicksState extends State<_Picks> {
                 const PaperRule(),
               ],
             ),
+          if (draft.length > 0)
+            TextFormField(
+              key: const ValueKey('meal-note'),
+              initialValue: draft.mealNote,
+              minLines: 1,
+              maxLines: 4,
+              maxLength: 2000,
+              style: const TextStyle(fontSize: 15),
+              decoration: const InputDecoration(
+                hintText: '添加整餐备注',
+                counterText: '',
+                border: InputBorder.none,
+                prefixIcon: Icon(Icons.edit_outlined, size: 18),
+              ),
+              onChanged: (value) => draft.mealNote = value,
+            ),
         ],
       ),
       footer: Column(
@@ -368,7 +393,7 @@ class _PicksState extends State<_Picks> {
               onPressed: () {
                 timer?.cancel();
                 for (final e in removedBatch) {
-                  draft.restore(e.$1, e.$2);
+                  draft.restore(e.$1, e.$2, mealNote: removedNote);
                 }
                 setState(() => removedBatch = []);
               },

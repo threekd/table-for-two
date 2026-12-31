@@ -14,7 +14,7 @@ import 'meals.dart';
 import 'draft_changes.dart';
 import '../menu/selection.dart';
 
-enum ActionType { create, submit, meal, item, abandon }
+enum ActionType { submit, meal, item, abandon }
 
 Future<Meal?> editPlan(
   BuildContext context,
@@ -68,11 +68,13 @@ class _PlanEditorState extends State<PlanEditor> {
   late final photos = RecipeRepository(table.api.api, table.api.session);
   ActionType get action => widget.action;
   bool get submitting => action == ActionType.submit;
-  bool get creating => action == ActionType.create || submitting;
   late Meal? base = widget.meal;
   late final initialKind =
       widget.meal?.kind ??
-      suggestedKind(table.api.session.profile['household']?['timezone']);
+      suggestedKind(
+        table.api.session.profile['household']?['timezone'],
+        includeLateNight: !submitting,
+      );
   late String kind = initialKind;
   late String? day = base?.date;
   bool skipped = false;
@@ -84,23 +86,26 @@ class _PlanEditorState extends State<PlanEditor> {
   List<Meal> choices = [];
   final restore = <String>{}, replace = <String>{};
   DraftChanges? sent;
-  DraftChanges get plan => DraftChanges(picks, base, restore, replace);
-  bool showMealNote = false;
+  late final String? draftNote = submitting
+      ? _text(table.draft.mealNote)
+      : null;
+  DraftChanges get plan =>
+      DraftChanges(picks, base, restore, replace, mealNote: draftNote);
+  bool preview = true;
 
   bool loading = false,
       comparing = false,
       saving = false,
-      choose = false,
       blocked = false,
       recheck = false;
   String? error;
-  Creation? get pending => creating ? table.pending : null;
+  Creation? get pending => submitting ? table.pending : null;
   MealItem? get latestItem => base?.byDish(widget.item?.dishId ?? '');
 
   bool get dirty =>
       pending == null &&
       (comparing ||
-          ((widget.action == ActionType.meal || creating && base == null) &&
+          (widget.action == ActionType.meal &&
               (kind != initialKind ||
                   (day != null &&
                       day != (widget.meal?.date ?? table.today)))) ||
@@ -130,7 +135,7 @@ class _PlanEditorState extends State<PlanEditor> {
   void initState() {
     super.initState();
     expandedName = widget.meal?.custom != null;
-    if (creating && pending == null) load();
+    if (submitting && pending == null) load();
   }
 
   @override
@@ -140,108 +145,65 @@ class _PlanEditorState extends State<PlanEditor> {
     super.dispose();
   }
 
-  Future<void> load() async {
-    setState(() {
-      loading = true;
-      error = null;
-    });
-    try {
-      final page = await table.api.list(active: true);
-      if (!mounted) return;
-      table.today = page.today;
-      choices = page.meals.where((m) => m.active).toList();
-      if (submitting) {
-        final earlier = await table.api.list(earlier: true, day: page.today);
-        if (!mounted) return;
-        choices.addAll(
-          earlier.meals.where(
-            (m) => m.active && !choices.any((c) => c.id == m.id),
-          ),
-        );
-
-        final target = table.target ?? table.current;
-        final today = todayChoices;
-        final candidate =
-            choices
-                .where(
-                  (m) =>
-                      m.id == target?.id &&
-                      (m.date == page.today || table.target != null),
-                )
-                .firstOrNull ??
-            (today.length == 1 ? today.first : null);
-        choose = candidate == null && today.isNotEmpty;
-        if (candidate != null) {
-          await select(candidate);
-          if (today.length == 1 &&
-              candidate.date == page.today &&
-              base?.id == candidate.id) {
-            preview = candidate.id;
-          }
-        }
-      }
-    } catch (e) {
-      if (!mounted) return;
-      if (e is AccountError && e.status == 401) {
-        await table.expired();
-        return;
-      }
-      error = '无法获取家庭日期和餐次';
-      blocked = true;
-    } finally {
-      if (mounted) setState(() => loading = false);
-    }
-  }
-
-  Future<void> select(Meal? meal) async {
-    if (submitting && meal != null && _text(note.text) != null) {
-      final discard = await confirmNote(
-        context,
-        title: '放弃新餐次的备注？',
-        explanation: '切换到已有餐次后，刚写的整餐备注不会保存。已选菜品和口味备注会保留。',
-        action: '放弃并切换',
-      );
-      if (!mounted || !discard) return;
-    }
+  // A date and kind identify the destination. Keep the active table when
+  // legacy data contains multiple meals of the same kind on the same day.
+  Future<void> load({String? date, String? type, bool refresh = false}) async {
+    if (loading) return;
+    final target = table.target ?? table.current;
+    final initial = date == null && type == null && !refresh;
+    final requested = initial
+        ? (target?.active == true ? target?.date : null)
+        : date ?? day;
     setState(() {
       loading = true;
       error = null;
       blocked = false;
-    });
-    try {
-      final result = meal == null ? null : await table.api.get(meal.id);
-      if (!mounted) return;
-      if (result != null && !result.active) {
-        throw const AccountError('这顿饭已经开饭', 409);
-      }
-      if (submitting && result != null) note.clear();
-      preview = null;
-      previews.clear();
-      base = result;
       restore.clear();
       replace.clear();
       sent = null;
-      if (result != null) {
-        choices = [for (final m in choices) m.id == result.id ? result : m];
+      base = null;
+      preview = true;
+      if (type != null) kind = type;
+    });
+    try {
+      if (initial || refresh || requested != day) {
+        final page = await table.api.list(
+          active: true,
+          day: requested ?? 'today',
+        );
+        if (!mounted) return;
+        table.today = page.today;
+        day = requested ?? page.today;
+        choices = inMealOrder(
+          page.meals.where((m) => m.active && m.date == day),
+        );
       }
-      recheck = false;
-      comparing = false;
-      if (!submitting) table.setTarget(result);
-      choose = false;
+      final preferred = choices.where((m) => m.id == target?.id).firstOrNull;
+      if (initial) {
+        kind =
+            preferred?.kind ??
+            (choices.any((m) => m.kind == initialKind) || choices.isEmpty
+                ? initialKind
+                : choices.last.kind);
+      }
+      final match = preferred?.kind == kind
+          ? preferred
+          : choices.where((m) => m.kind == kind).lastOrNull;
+      if (match == null) return;
+      final result = await table.api.get(match.id);
+      if (!mounted) return;
+      if (!result.active || result.date != day || result.kind != kind) {
+        throw const AccountError('餐次已变化，请重新核对', 409);
+      }
+      base = result;
     } catch (e) {
       if (!mounted) return;
       if (e is AccountError && e.status == 401) {
         await table.expired();
         return;
       }
-      if (e is AccountError && (e.status == 410 || e.status == 409)) {
-        choices.removeWhere((m) => m.id == meal?.id);
-        table.setTarget(null);
-        error = '这顿饭已结束或放弃，请重新选择';
-      } else {
-        error = '无法读取目标餐次，请重新选择';
-      }
-      choose = true;
+      error = '无法确认当前餐次，请重新加载';
+      blocked = true;
     } finally {
       if (mounted) setState(() => loading = false);
     }
@@ -264,14 +226,14 @@ class _PlanEditorState extends State<PlanEditor> {
     ];
     if (submitting && base != null) return sent!.patch;
     return {
-      if (creating || kind != widget.meal!.kind) 'kind': kind,
-      if (day != null && (creating || day != widget.meal!.date))
+      if (submitting || kind != widget.meal!.kind) 'kind': kind,
+      if (day != null && (submitting || day != widget.meal!.date))
         'meal_date': day,
-      if (creating || _text(name.text) != widget.meal!.custom)
+      if (submitting || _text(name.text) != widget.meal!.custom)
         'name': _text(name.text),
-      if (creating || _text(note.text) != widget.meal!.note)
-        'note': _text(note.text),
-      if (creating) 'items': add,
+      if (submitting || _text(note.text) != widget.meal!.note)
+        'note': submitting ? draftNote : _text(note.text),
+      if (submitting) 'items': add,
     };
   }
 
@@ -301,7 +263,6 @@ class _PlanEditorState extends State<PlanEditor> {
     try {
       final fresh = await table.api.get(original.id);
       if (!mounted) return;
-      previews.clear();
       base = fresh;
       recheck = false;
       if (uncertain && matches(fresh)) {
@@ -309,6 +270,7 @@ class _PlanEditorState extends State<PlanEditor> {
           () async => fresh,
           show: submitting,
           submitted: submitting ? submitted : null,
+          submittedNote: draftNote,
         );
         if (mounted) Navigator.pop(context, fresh);
         return;
@@ -317,10 +279,11 @@ class _PlanEditorState extends State<PlanEditor> {
         restore.clear();
         replace.clear();
         sent = null;
-        choices = [
-          for (final m in choices)
-            if (m.id != fresh.id) m else if (fresh.active) fresh,
-        ];
+        if (fresh.date != day || fresh.kind != kind) {
+          blocked = true;
+          error = '餐次日期或类型已变更，请重新核对';
+          return;
+        }
       }
       if (!fresh.active) {
         blocked = true;
@@ -385,6 +348,8 @@ class _PlanEditorState extends State<PlanEditor> {
       error = null;
     });
     final original = base;
+    final attemptedDay = pending?.body['meal_date'] as String? ?? day;
+    final attemptedKind = pending?.body['kind'] as String? ?? kind;
     try {
       if (recheck) {
         await reconcile(true);
@@ -396,6 +361,7 @@ class _PlanEditorState extends State<PlanEditor> {
           () => table.api.create(intent),
           show: true,
           submitted: intent.submitted.isEmpty ? null : intent.submitted,
+          submittedNote: intent.body['note'] as String?,
         );
         table.pending = null;
         if (mounted) Navigator.pop(context, result);
@@ -408,13 +374,14 @@ class _PlanEditorState extends State<PlanEditor> {
       } else {
         if (submitting) {
           sent = plan;
-          if (sent!.count == 0) return;
+          if (!sent!.hasChanges || sent!.tooLong) return;
         }
         final data = changes();
         final result = await table.write(
           () => table.api.patch(original, data),
           show: submitting,
           submitted: submitting ? submitted : null,
+          submittedNote: draftNote,
         );
         if (mounted) Navigator.pop(context, result);
       }
@@ -424,6 +391,13 @@ class _PlanEditorState extends State<PlanEditor> {
       final uncertain = problem?.status == null || problem!.status! >= 500;
       if (original == null) {
         if (!uncertain) table.pending = null;
+        if (problem?.code == 'meal_exists') {
+          day = attemptedDay;
+          kind = attemptedKind;
+          await load(refresh: true);
+          if (mounted && !blocked) error = '这顿饭已有人点菜，请核对后确认';
+          return;
+        }
         if (problem?.status == 410) table.setTarget(null);
       } else if (uncertain || problem.status == 410 || problem.status == 409) {
         await reconcile(uncertain);
@@ -459,42 +433,19 @@ class _PlanEditorState extends State<PlanEditor> {
       day == null ? last : DateTime.parse(day!),
     );
     if (picked != null && mounted) {
-      setState(() => day = picked.toIso8601String().substring(0, 10));
+      final date = picked.toIso8601String().substring(0, 10);
+      if (submitting) {
+        if (date != day) await load(date: date);
+      } else {
+        setState(() => day = date);
+      }
     }
   }
 
-  String? preview;
-  final previews = <String, Future<Meal>>{};
   bool expandedName = false;
   bool reviewRemoval = false;
   String? removalDelta;
   void redraw() => setState(() {});
-  List<Meal> get todayChoices =>
-      inMealOrder(choices.where((m) => m.date == table.today));
-  List<Meal> get duplicates => choices
-      .where((m) => m.date == (day ?? table.today) && m.kind == kind)
-      .toList();
-
-  Widget details(Meal m) {
-    final saved = table.cachedDetail(m);
-    final full = base?.id == m.id ? base : saved;
-    if (full != null && full.rev == m.rev) return previewRows(full);
-    return FutureBuilder<Meal>(
-      key: ValueKey(m.id),
-      future: previews.putIfAbsent(m.id, () => table.api.get(m.id)),
-      builder: (ctx, snap) {
-        if (snap.hasError) {
-          return TextButton(
-            onPressed: () => setState(() => previews.remove(m.id)),
-            child: const Text('重新查看'),
-          );
-        }
-        if (!snap.hasData) return const DelayedBar();
-        return previewRows(snap.data!);
-      },
-    );
-  }
-
   Widget previewRows(Meal m) {
     final hidden = m.items.where((i) => i.skipped).map((i) => i.name);
     return Padding(
@@ -550,81 +501,8 @@ class _PlanEditorState extends State<PlanEditor> {
     );
   }
 
-  Widget destination(Meal m) {
-    final selected = !choose && m.id == base?.id;
-    final opened = preview == m.id;
-    final same =
-        choices
-            .where((other) => other.name == m.name && other.date == m.date)
-            .length >
-        1;
-    void toggle() => setState(() => preview = opened ? null : m.id);
-    return Column(
-      children: [
-        Row(
-          children: [
-            if (choices.length > 1 || !selected)
-              IconButton(
-                tooltip: '选中${m.name}',
-                onPressed: selected ? null : () => select(m),
-                icon: Icon(
-                  selected
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_off,
-                  color: selected ? const Color(0xffba4730) : null,
-                  size: 20,
-                ),
-              ),
-            Expanded(
-              child: InkWell(
-                onTap: selected
-                    ? toggle
-                    : () async {
-                        await select(m);
-                        if (mounted && base?.id == m.id) {
-                          setState(() => preview = m.id);
-                        }
-                      },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${m.date == table.today ? "今天" : m.date} · ${m.name}',
-                        style: RecipeStyle.of(context).heading(17),
-                      ),
-                      if (same)
-                        Text(
-                          '${TimeOfDay.fromDateTime(m.created).format(context)} · ${m.names.join("、")}',
-                          style: const TextStyle(fontSize: 12),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            TextButton(
-              onPressed: toggle,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('已有 ${m.count} 道'),
-                  Icon(opened ? Icons.expand_less : Icons.expand_more),
-                ],
-              ),
-            ),
-          ],
-        ),
-        if (opened) details(m),
-      ],
-    );
-  }
-
-  List<Widget> fields({bool editing = false}) {
-    final duplicate = !editing && duplicates.isNotEmpty;
+  List<Widget> fields() {
+    final selected = base;
     return [
       ListTile(
         contentPadding: EdgeInsets.zero,
@@ -634,46 +512,38 @@ class _PlanEditorState extends State<PlanEditor> {
         onTap: datePicker,
       ),
       const PaperRule(),
-      KindPicker(
-        kind,
-        (k) => setState(() {
-          kind = k;
-          preview = null;
-        }),
-      ),
-      if (duplicate) ...[
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                '${(day ?? table.today) == table.today ? "今天" : "当天"}已有${duplicates.length == 1 ? "一" : duplicates.length}顿${mealKinds[kind]}',
-                style: TextStyle(color: RecipeStyle.of(context).muted),
-              ),
+      KindPicker(kind, (k) {
+        if (k == kind) return;
+        if (submitting) {
+          load(type: k);
+        } else {
+          setState(() => kind = k);
+        }
+      }, compact: submitting),
+      if (submitting && selected != null) ...[
+        const PaperRule(),
+        InkWell(
+          onTap: () => setState(() => preview = !preview),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    selected.name,
+                    style: RecipeStyle.of(context).heading(17),
+                  ),
+                ),
+                Text('已有 ${selected.count} 道'),
+                Icon(preview ? Icons.expand_less : Icons.expand_more),
+              ],
             ),
-            TextButton(
-              onPressed: () => setState(
-                () => preview = preview == duplicates.first.id
-                    ? null
-                    : duplicates.first.id,
-              ),
-              child: Text(preview == duplicates.first.id ? '收起' : '查看'),
-            ),
-          ],
-        ),
-        if (preview == duplicates.first.id && !submitting)
-          details(duplicates.first),
-      ],
-      const PaperRule(),
-      if (!showMealNote && !editing)
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            onPressed: () => setState(() => showMealNote = true),
-            icon: const PenIcon('edit', Icons.edit_outlined, size: 17),
-            label: const Text('添加整餐备注'),
           ),
-        )
-      else ...[
+        ),
+        if (preview) previewRows(selected),
+      ],
+      if (!submitting) ...[
+        const PaperRule(),
         const Padding(
           padding: EdgeInsets.only(top: 9),
           child: Row(
@@ -685,8 +555,6 @@ class _PlanEditorState extends State<PlanEditor> {
           ),
         ),
         MealInput(note, redraw, focus: widget.focusNote),
-      ],
-      if (editing) ...[
         ListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('自定义餐次名称'),
@@ -768,19 +636,13 @@ class _PlanEditorState extends State<PlanEditor> {
   Widget submission(BuildContext context) {
     final selected = base;
     final diff = plan;
-    final noChange = selected != null && diff.count == 0;
+    final noChange = selected != null && !diff.hasChanges;
     final locked = loading || saving;
-    final prior = choices.where((m) => m.date != table.today);
-    final count = diff.count;
     final label = recheck
         ? '核对原餐次'
         : noChange
         ? '查看餐桌'
-        : selected == null
-        ? '新建${mealKinds[kind]}并加入 $count 道'
-        : diff.add.isEmpty
-        ? '确认更新 $count 道'
-        : '加入${selected.name} · $count 道';
+        : '确认';
     return PopScope(
       canPop: !saving && !dirty,
       onPopInvokedWithResult: (popped, _) {
@@ -813,34 +675,12 @@ class _PlanEditorState extends State<PlanEditor> {
                   onPressed: () {
                     blocked = false;
                     base = null;
-                    load();
+                    load(refresh: day != null);
                   },
                   child: const Text('重新加载'),
                 )
               else if (!recheck) ...[
-                if (choices.isNotEmpty) ...[
-                  for (final m in todayChoices) destination(m),
-                  if (prior.isNotEmpty)
-                    ExpansionTile(
-                      tilePadding: EdgeInsets.zero,
-                      initiallyExpanded: prior.any((m) => m.id == selected?.id),
-                      title: const Text('之前未完成'),
-                      children: [for (final m in prior) destination(m)],
-                    ),
-                ],
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    selected == null && !choose
-                        ? Icons.radio_button_checked
-                        : Icons.add_circle_outline,
-                  ),
-                  title: const Text('新建餐次'),
-                  onTap: selected == null && !choose
-                      ? null
-                      : () => select(null),
-                ),
-                if (selected == null && !choose) ...fields(),
+                ...fields(),
                 const PaperRule(),
                 const SizedBox(height: 10),
                 Text(
@@ -848,6 +688,7 @@ class _PlanEditorState extends State<PlanEditor> {
                   style: RecipeStyle.of(context).heading(19),
                 ),
                 for (final p in picks) draftRow(p),
+                if (diff.tooLong) const Text('合并后的整餐备注超过 2000 字，请返回已选清单精简。'),
                 if (diff.submitted.length < picks.length)
                   Text(
                     '未提交的 ${picks.length - diff.submitted.length} 道会留在已选清单，已有菜品默认跳过。',
@@ -856,7 +697,7 @@ class _PlanEditorState extends State<PlanEditor> {
             ],
           ),
         ),
-        footer: locked || blocked || choose && !recheck
+        footer: locked || blocked || diff.tooLong && !recheck
             ? null
             : FilledButton(
                 onPressed: () async {
@@ -970,7 +811,7 @@ class _PlanEditorState extends State<PlanEditor> {
         ? (comparing ? '口味备注有更新' : '口味备注')
         : editing
         ? '编辑餐次'
-        : '新建餐次';
+        : '加入餐桌';
     final label = recheck
         ? '核对原餐次'
         : item != null
@@ -981,7 +822,7 @@ class _PlanEditorState extends State<PlanEditor> {
               : '保存备注')
         : editing
         ? '保存修改'
-        : '${duplicates.isEmpty ? "新建" : "再建一顿"}${mealKinds[kind]}';
+        : '确认';
     return PopScope(
       canPop: !saving && !dirty,
       onPopInvokedWithResult: (popped, _) {
@@ -1035,7 +876,7 @@ class _PlanEditorState extends State<PlanEditor> {
                   TextButton(
                     onPressed: () {
                       blocked = false;
-                      load();
+                      load(refresh: day != null);
                     },
                     child: const Text('重新加载'),
                   )
@@ -1072,7 +913,7 @@ class _PlanEditorState extends State<PlanEditor> {
                       hint: '比如少放糖、微辣、不放香菜……',
                     ),
                   ] else if (table.today != null)
-                    ...fields(editing: editing),
+                    ...fields(),
                   if (blocked && note.text.isNotEmpty)
                     TextButton(
                       onPressed: () =>

@@ -22,7 +22,6 @@ class TablePage extends StatefulWidget {
     required this.table,
     required this.favorites,
     required this.toMenu,
-    this.create,
     required this.read,
     this.journal,
     this.served,
@@ -31,7 +30,6 @@ class TablePage extends StatefulWidget {
   final MealTable table;
   final Favorites favorites;
   final VoidCallback toMenu;
-  final VoidCallback? create;
   final void Function(Meal, bool)? journal;
   final void Function(Meal, String?) read;
 
@@ -42,7 +40,6 @@ class TablePage extends StatefulWidget {
 class _TablePageState extends State<TablePage> {
   MealTable get table => widget.table;
   Favorites get favorites => widget.favorites;
-  VoidCallback? get create => widget.create;
   VoidCallback get toMenu => widget.toMenu;
   void Function(Meal, bool)? get journal => widget.journal;
   void Function(Meal, String?) get read => widget.read;
@@ -55,66 +52,7 @@ class _TablePageState extends State<TablePage> {
   }
 
   Future<void> add(BuildContext context, Meal meal) async {
-    final old = table.target;
-    final count = table.draft.length;
-    Meal goal = meal;
-    if (count > 0 && old?.id != meal.id) {
-      final choice = await showDialog<String>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(
-            old == null
-                ? '把已选 $count 道用于${meal.name}？'
-                : '还有给${old.name}的 $count 道菜',
-          ),
-          content: Text(
-            '${table.draft.picks.map((p) => p.dish.name).join("、")}\n${meal.label}\n${meal.hint}',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('取消'),
-            ),
-            if (old != null)
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, 'keep'),
-                child: Text('继续给${old.name}选'),
-              ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, 'move'),
-              child: Text('把 $count 道改到${meal.name}'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, 'clear'),
-              child: Text('清空并给${meal.name}选'),
-            ),
-          ],
-        ),
-      );
-      if (!context.mounted || choice == null) return;
-      if (choice == 'keep') goal = old!;
-      if (choice == 'clear') {
-        final confirm = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('丢弃原来的选择和备注？'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('保留'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('确认清空'),
-              ),
-            ],
-          ),
-        );
-        if (!context.mounted || confirm != true) return;
-        table.draft.clear();
-      }
-    }
-    table.setTarget(goal);
+    table.setTarget(meal);
     final theme = Theme.of(context);
     await Navigator.push(
       context,
@@ -338,8 +276,8 @@ class _TablePageState extends State<TablePage> {
                       if (table.pending != null)
                         TextButton(
                           onPressed: () =>
-                              editPlan(context, table, ActionType.create),
-                          child: const Text('核对上次创建结果'),
+                              editPlan(context, table, ActionType.submit),
+                          child: const Text('核对上次加菜结果'),
                         ),
                       if (table.earlier.isNotEmpty && !previous)
                         ListTile(
@@ -387,11 +325,6 @@ class _TablePageState extends State<TablePage> {
                             child: const Text('去菜单点餐'),
                           ),
                         ),
-                        if (create != null)
-                          TextButton(
-                            onPressed: create,
-                            child: const Text('新建餐次'),
-                          ),
                       ],
                       if (meal != null && !meal.active && widget.served != null)
                         widget.served!(meal)

@@ -7,7 +7,11 @@ import '../account/account_api.dart';
 import '../menu/selection.dart';
 
 bool _ready = false;
-String suggestedKind(String? zone, {DateTime? instant}) {
+String suggestedKind(
+  String? zone, {
+  DateTime? instant,
+  bool includeLateNight = true,
+}) {
   if (zone == null) return 'dinner';
   if (!_ready) {
     data.initializeTimeZones();
@@ -18,7 +22,7 @@ String suggestedKind(String? zone, {DateTime? instant}) {
       instant ?? DateTime.now(),
       tz.getLocation(zone),
     ).hour;
-    if (h < 5 || h >= 21) return 'late_night';
+    if (h < 5 || h >= 21) return includeLateNight ? 'late_night' : 'dinner';
     if (h < 10) return 'breakfast';
     return h < 15 ? 'lunch' : 'dinner';
   } on tz.LocationNotFoundException {
@@ -276,6 +280,7 @@ class MealTable extends ChangeNotifier {
     _epoch++;
     loading = false;
     current = null;
+    target = null;
     _appliedRevision = null;
     notifyListeners();
     refresh();
@@ -283,6 +288,7 @@ class MealTable extends ChangeNotifier {
 
   Future<void> switchMeal(Meal meal) async {
     if (saving || current?.id == meal.id) return;
+    target = null;
     final detail = cachedDetail(meal);
     if (detail != null) {
       current = detail;
@@ -478,7 +484,7 @@ class MealTable extends ChangeNotifier {
       cookingId = kitchen?.id;
       if (target != null && !active.any((m) => m.id == target!.id)) {
         target = null;
-        if (draft.length > 0) notice = '原目标已结束，请为已选清单重新选餐';
+        if (draft.length > 0) notice = '原餐次已结束，已保留选菜清单';
       }
       error = notice;
     } catch (e) {
@@ -502,6 +508,7 @@ class MealTable extends ChangeNotifier {
     bool show = false,
     String? remove,
     Map<String, String>? submitted,
+    String? submittedNote,
   }) async {
     if (saving || _disposed) throw const AccountError('请稍候');
     _epoch++;
@@ -523,7 +530,7 @@ class MealTable extends ChangeNotifier {
           }
         }
         if (submitted != null) {
-          draft.removeSubmitted(submitted);
+          draft.removeSubmitted(submitted, submittedNote);
           target = null;
         }
       }

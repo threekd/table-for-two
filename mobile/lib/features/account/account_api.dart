@@ -229,6 +229,7 @@ class AccountApi {
             if (priorMenu?['menu_version'] case final String v)
               'If-None-Match': '"$v"',
             'Idempotency-Key': ?creationKey,
+            if (creationKey != null) 'X-Meal-If-Absent': '1',
             if (session != null) 'Authorization': 'Bearer ${session.token}',
           },
         ),

@@ -25,6 +25,39 @@ def table(kitchen):
     return web, h, phone
 
 
+def test_auto_slot_checks_after_replay_and_excludes_abandoned(table):
+    _, _, phone = table
+    data = {"kind": "dinner", "items": [{"dish_id": "1"}]}
+    headers = {**key(), "X-Meal-If-Absent": "1"}
+    first = phone.post("meals", headers=headers, json=data)
+    assert first.status_code == 201
+    assert phone.post("meals", headers=headers, json=data).status_code == 200
+    second = {**headers, **key()}
+    clash = phone.post("meals", headers=second, json=data)
+    assert (clash.status_code, clash.json()["code"]) == (409, "meal_exists")
+    assert len(phone.get("meals").json()["items"]) == 1
+    assert phone.post("meals/1/abandon", json={"rev": 1}).status_code == 204
+    assert phone.post("meals", headers=second, json=data).status_code == 201
+
+
+def test_parallel_menu_orders_share_one_slot(table):
+    web, h, phone = table
+    barrier = Barrier(2)
+
+    def order(client, headers, dish):
+        barrier.wait(timeout=5)
+        return client.post(
+            "meals",
+            json={"kind": "lunch", "items": [{"dish_id": dish}]},
+            headers={**headers, **key(), "X-Meal-If-Absent": "1"},
+        )
+
+    with ThreadPoolExecutor(2) as pool:
+        jobs = [pool.submit(order, web, h, "1"), pool.submit(order, phone, {}, "2")]
+        assert sorted(job.result().status_code for job in jobs) == [201, 409]
+    assert len(phone.get("meals").json()["items"]) == 1
+
+
 def test_creation_intent(table, monkeypatch):
     web, h, phone = table
     assert "meal_table" in phone.get("instance").json()["features"]

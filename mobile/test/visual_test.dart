@@ -42,10 +42,7 @@ void main() {
           (w) => w is PenIcon && w.name == 'down',
         );
         expect(t.getCenter(tags).dy, closeTo(t.getCenter(favorites).dy, 1));
-        expect(
-          t.getRect(tags).right,
-          lessThan(t.getCenter(chevron.first).dx),
-        );
+        expect(t.getRect(tags).right, lessThan(t.getCenter(chevron.first).dx));
         for (final label in [favorites, tags]) {
           final target = find
               .ancestor(of: label, matching: find.byType(InkWell))
@@ -67,7 +64,8 @@ void main() {
         await t.pumpAndSettle();
         expect(t.takeException(), isNull);
         if (mode != 'empty' && label == '菜谱') {
-          expect(find.text('本餐菜谱'), findsOneWidget);
+          expect(find.text('本餐菜谱'), findsNothing);
+          expect(find.byTooltip('搜索菜谱'), findsOneWidget);
         }
         if (mode != 'empty' && label == '食记') {
           expect(find.text('食记日历'), findsOneWidget);

@@ -22,6 +22,7 @@ import '../menu/menu_page.dart';
 import '../menu/selection.dart' show showPicks;
 import 'appearance.dart';
 import 'cooking.dart';
+import 'recipe_tags.dart';
 import 'recipe_view.dart';
 import 'recipes.dart';
 import '../updates/channel.dart';
@@ -337,20 +338,18 @@ class _RecipeLibraryState extends State<RecipeLibrary>
     polling = Timer.periodic(const Duration(seconds: 15), (_) => tick());
   }
 
-  Future<void> submit(BuildContext context, ActionType action) async {
+  Future<void> submit(BuildContext context) async {
     final before = table.draft.length;
-    final result = await editPlan(context, table, action);
+    final result = await editPlan(context, table, ActionType.submit);
     if (!mounted || result == null) return;
     if (context.mounted) {
       feedbackNote(
         context,
-        action == ActionType.submit
-            ? (before == table.draft.length
-                  ? '已打开餐桌，清单已保留'
-                  : table.draft.length > 0
-                  ? '已加入餐桌，未提交的菜已保留'
-                  : '已加入餐桌')
-            : '已新建餐次',
+        before == table.draft.length
+            ? '已打开餐桌，清单已保留'
+            : table.draft.length > 0
+            ? '已加入餐桌，未提交的菜已保留'
+            : '已加入餐桌',
       );
     }
     if (tab != 2) {
@@ -474,6 +473,13 @@ class _RecipeLibraryState extends State<RecipeLibrary>
     ];
   }
 
+  Set<String> recipeTags = {};
+  void filterRecipes(Set<String> tags) {
+    if (listScroll.hasClients) listScroll.jumpTo(0);
+    beforeSearch = 0;
+    setState(() => recipeTags = tags);
+  }
+
   final search = TextEditingController();
   final listScroll = ScrollController();
   final readings = <(String?, String), ReadingState>{};
@@ -519,7 +525,8 @@ class _RecipeLibraryState extends State<RecipeLibrary>
   }
 
   void readMeal(Meal meal, String? id) {
-    if (meal.planned.isEmpty || (id != null && meal.byDish(id)?.simple == true)) {
+    if (meal.planned.isEmpty ||
+        (id != null && meal.byDish(id)?.simple == true)) {
       return;
     }
     final last = lastDish[meal.id];
@@ -759,6 +766,9 @@ class _RecipeLibraryState extends State<RecipeLibrary>
           }.values.toList(),
         );
         cursor = page.next;
+        if (!showSearch && cursor == null) {
+          recipeTags.retainAll(dishes.expand((dish) => dish.tagIds));
+        }
         if (!more &&
             search.text.isEmpty &&
             widget.api.cacheFor(widget.session) != null) {
@@ -1002,10 +1012,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                                               context,
                                               table.draft,
                                               repository.thumbnail,
-                                              () => submit(
-                                                context,
-                                                ActionType.submit,
-                                              ),
+                                              () => submit(context),
                                             );
                                           });
                                     },
@@ -1279,32 +1286,13 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                             icon: const PenIcon('stats', Icons.bar_chart),
                             onPressed: () => timeline.currentState?.stats(),
                           ),
-                        ] else if (tab == 2 && dish == null)
-                          ListenableBuilder(
-                            listenable: table,
-                            builder: (_, _) => table.current == null
-                                ? const SizedBox.shrink()
-                                : TextButton.icon(
-                                    icon: const PenIcon(
-                                      'add',
-                                      Icons.add,
-                                      size: 18,
-                                    ),
-                                    onPressed: () =>
-                                        submit(context, ActionType.create),
-                                    label: Text(
-                                      '新建餐次',
-                                      style: style.heading(17),
-                                    ),
-                                  ),
-                          )
-                        else if (showingMenu)
+                        ] else if (showingMenu)
                           IconButton(
                             tooltip: "搜索菜单",
                             onPressed: () => menu.currentState?.toggleSearch(),
                             icon: const PenIcon('search', Icons.search),
                           )
-                        else ...[
+                        else if (tab != 2 || dish != null) ...[
                           if (dish == null && hasTable)
                             IconButton(
                               tooltip: '搜索菜谱',
@@ -1395,6 +1383,12 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                               id: dish!.id,
                               open: (id) => readMeal(readingMeal!, id),
                             ),
+                          if (dish == null && hasTable)
+                            RecipeTags(
+                              recipes: showSearch ? original : dishes,
+                              selected: recipeTags,
+                              onChanged: filterRecipes,
+                            ),
                           Expanded(
                             child: RefreshIndicator(
                               onRefresh: refresh,
@@ -1445,9 +1439,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                           favorites: favorites,
                           onLibrary: () => switchTab(0),
                           draft: hasTable ? table.draft : null,
-                          onSubmit: hasTable
-                              ? () => submit(context, ActionType.submit)
-                              : null,
+                          onSubmit: hasTable ? () => submit(context) : null,
                           opening: busy && preview != null,
                           onRecipe: openRecipe,
                           onHistory: hasJournal
@@ -1464,7 +1456,6 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                         ),
                       if (hasTable)
                         TablePage(
-                          create: () => submit(context, ActionType.create),
                           table: table,
                           favorites: favorites,
                           toMenu: () => switchTab(1),
@@ -1515,14 +1506,18 @@ class _RecipeLibraryState extends State<RecipeLibrary>
         ],
       );
     }
+    final visible = recipeTags.isEmpty
+        ? dishes
+        : dishes.where((d) => d.tagIds.containsAll(recipeTags)).toList();
+    final header = !hasTable || showSearch;
     return ListView.builder(
       controller: listScroll,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(20, 6, 20, 32),
-      itemCount: dishes.length + 2,
+      itemCount: visible.length + (header ? 2 : 1),
       itemBuilder: (context, index) {
-        if (index == 0) {
+        if (header && index == 0) {
           return Padding(
             padding: const EdgeInsets.fromLTRB(0, 4, 0, 8),
             child: Column(
@@ -1556,54 +1551,18 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                       ),
                     ),
                   ),
-                if (hasTable &&
-                    !showSearch &&
-                    (table.recipeMeals.isNotEmpty ||
-                        dishes.isNotEmpty ||
-                        table.error != null))
-                  CookingHeader(
-                    toMenu: () {
-                      final meal = table.cooking;
-                      if (meal != null && meal.items.isEmpty) {
-                        if (table.draft.length > 0 &&
-                            table.target?.id != meal.id) {
-                          table.manualRefresh(select: meal.id);
-                          switchTab(2);
-                          return;
-                        }
-                        table.setTarget(meal);
-                      }
-                      switchTab(1);
-                    },
-                    reading: (meal, id) => readings[(meal, id)],
-                    table: table,
-                    repository: repository,
-                    open: readMeal,
-                    toTable: () {
-                      table.manualRefresh(select: table.cooking!.id);
-                      switchTab(2);
-                    },
-                  ),
                 Row(
                   children: [
                     Expanded(
                       child: hasTable
-                          ? Align(
+                          ? const Align(
                               alignment: Alignment.centerLeft,
-                              child: showSearch
-                                  ? const PaperTitle('搜索结果')
-                                  : Swash(
-                                      color: s.painted
-                                          ? const Color(0x999fbc72)
-                                          : s.marker,
-                                      underline: true,
-                                      child: Text('全部菜谱', style: s.heading(24)),
-                                    ),
+                              child: PaperTitle('搜索结果'),
                             )
                           : const RecipeHeading('我的菜谱'),
                     ),
                     Text(
-                      '${dishes.length}${cursor == null ? "" : "+"} 道',
+                      '${visible.length}${cursor == null ? "" : "+"} 道',
                       style: TextStyle(color: s.muted),
                     ),
                   ],
@@ -1613,8 +1572,8 @@ class _RecipeLibraryState extends State<RecipeLibrary>
             ),
           );
         }
-        final i = index - 1;
-        if (i == dishes.length) {
+        final i = header ? index - 1 : index;
+        if (i == visible.length) {
           if (cursor != null) {
             return TextButton(
               onPressed: busy ? null : () => load(more: true),
@@ -1629,19 +1588,31 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                 Scene(search.text.isEmpty ? 3 : 5),
                 const SizedBox(height: 22),
                 Text(
-                  search.text.trim().isEmpty ? '还没有菜谱' : '没有找到相关菜谱',
+                  recipeTags.isNotEmpty
+                      ? '没有符合筛选条件的菜谱'
+                      : search.text.trim().isEmpty
+                      ? '还没有菜谱'
+                      : '没有找到相关菜谱',
                   style: s.heading(22),
                 ),
-                Text(
-                  search.text.trim().isEmpty ? '在电脑端保存菜谱，再下拉刷新。' : '换个菜名或食材试试。',
-                ),
+                if (recipeTags.isNotEmpty)
+                  TextButton(
+                    onPressed: () => filterRecipes({}),
+                    child: const Text('清除筛选'),
+                  )
+                else
+                  Text(
+                    search.text.trim().isEmpty
+                        ? '在电脑端保存菜谱，再下拉刷新。'
+                        : '换个菜名或食材试试。',
+                  ),
                 if (showSearch)
                   TextButton(onPressed: clearSearch, child: const Text('清空搜索')),
               ],
             ),
           );
         }
-        final d = dishes[i];
+        final d = visible[i];
         final current =
             showSearch && table.cooking?.byDish(d.id)?.skipped == false;
         final matched = d.ingredients.where(

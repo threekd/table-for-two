@@ -124,18 +124,21 @@ def derived(result, rev):
     }
 
 
+tag_position = literal_column("tags.position")
+
+
 def read_tags(db, ids):
     grouped = {i: [] for i in ids}
     if grouped:
         rows = db.execute(
-            select(tags, dish_tags.c.dish_id)
+            select(tags, tag_position.label("position"), dish_tags.c.dish_id)
             .join(dish_tags)
             .where(dish_tags.c.dish_id.in_(ids))
-            .order_by(tags.c.name_key)
+            .order_by(tag_position, tags.c.id)
         )
         for t in rows:
             grouped[t.dish_id].append(
-                {"id": str(t.id), "name": t.name, "rev": t.rev, "position": None}
+                {"id": str(t.id), "name": t.name, "rev": t.rev, "position": t.position}
             )
     return grouped
 

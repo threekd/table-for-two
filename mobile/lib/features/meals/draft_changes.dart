@@ -9,12 +9,23 @@ class DraftChanges {
   final edit = <Json>[];
   final submitted = <String, String>{};
   final expected = <String, ({String? item, String? note})>{};
+  String? mergedNote;
+  bool get tooLong => (mergedNote?.runes.length ?? 0) > 2000;
+  bool get hasChanges => expected.isNotEmpty || mergedNote != null;
+
   DraftChanges(
     List<Pick> picks,
     Meal? meal,
     Set<String> restore,
-    Set<String> replace,
-  ) {
+    Set<String> replace, {
+    String? mealNote,
+  }) {
+    final previous = meal?.note;
+    if (meal != null &&
+        mealNote != null &&
+        (previous == null || !'\n$previous\n'.contains('\n$mealNote\n'))) {
+      mergedNote = previous == null ? mealNote : '$previous\n$mealNote';
+    }
     for (final p in picks) {
       final id = p.dish.id;
       final row = meal?.byDish(id);
@@ -43,12 +54,14 @@ class DraftChanges {
   }
   int get count => expected.length;
   Json get patch => {
+    if (mergedNote != null) 'note': mergedNote,
     if (add.isNotEmpty) 'add': add,
     if (edit.isNotEmpty) 'edit': edit,
   };
   bool matches(Meal meal) =>
       meal.active &&
-      expected.isNotEmpty &&
+      hasChanges &&
+      (mergedNote == null || meal.note == mergedNote) &&
       expected.entries.every((e) {
         final i = meal.byDish(e.key);
         return i != null &&

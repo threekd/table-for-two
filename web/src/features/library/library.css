@@ -633,7 +633,24 @@
   cursor: grab;
   color: #a08d7d;
 }
+.tax-line .grip {
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 32px;
+  flex: none;
+  border-radius: 5px;
+}
+.tax-line .grip[draggable="true"]:is(:hover, :focus-visible) {
+  color: var(--rust);
+  background: #ffe9d9;
+}
+.tax-line .grip[draggable="false"] {
+  cursor: default;
+  opacity: 0.4;
+}
 .tax-line .grip svg {
+  pointer-events: none;
   width: 15px;
 }
 .side .tax-line {
