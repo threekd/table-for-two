@@ -22,6 +22,7 @@ Json fixture(int count) => {
   ],
   'tags': [
     {'id': '1', 'name': '清淡'},
+    {'id': '2', 'name': '面点'},
   ],
   'items': [
     for (int i = 0; i < count; i++)
@@ -210,10 +211,54 @@ void main() {
     expect(find.text('菜品30'), findsOneWidget);
     await t.tap(find.text('标签'));
     await t.pumpAndSettle();
-    await t.tap(find.text('清淡 20'));
+    final tag = find.text('清淡');
+    Swash wash(Finder label) =>
+        t.widget<Swash>(find.ancestor(of: label, matching: find.byType(Swash)));
+    final disabled = find.text('面点');
+    expect(wash(disabled).color.a, greaterThan(0));
+    expect(wash(disabled).color.a, lessThan(wash(tag).color.a));
+    expect(
+      t.widget<TextButton>(find.widgetWithText(TextButton, '面点')).onPressed,
+      isNull,
+    );
+    expect(find.text('可选择多个标签'), findsNothing);
+    expect(find.text('清淡 20'), findsNothing);
+    expect(t.widget<Text>(tag).style!.fontFamily, 'MenuKai');
+    expect(t.widget<Text>(tag).style!.fontSize, 18);
+    Future<TestGesture> hold(Finder label) async {
+      final gesture = await t.startGesture(t.getCenter(label));
+      await t.pump(const Duration(milliseconds: 150));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 120));
+      return gesture;
+    }
+
+    final disabledColor = wash(disabled).color;
+    final blocked = await hold(disabled);
+    expect(wash(disabled).color, disabledColor);
+    await blocked.up();
     await t.pumpAndSettle();
+    final idle = wash(tag).color;
+    final press = await hold(tag);
+    expect(wash(tag).color, isNot(idle));
+    final button = t.widget<TextButton>(find.widgetWithText(TextButton, '清淡'));
+    expect(button.style!.splashFactory, NoSplash.splashFactory);
+    expect(
+      button.style!.overlayColor!.resolve({WidgetState.pressed}),
+      Colors.transparent,
+    );
+    await press.up();
+    await t.pumpAndSettle();
+    expect(t.widget<Text>(tag).style!.fontWeight, FontWeight.w600);
+    expect(wash(tag).color, RecipeStyle.journal.accent);
     await t.tap(find.text('查看 20 道菜'));
     await t.pumpAndSettle();
+    expect(wash(tag).color, RecipeStyle.journal.accent);
+    final cancel = await hold(tag);
+    expect(wash(tag).color, isNot(RecipeStyle.journal.accent));
+    await cancel.cancel();
+    await t.pumpAndSettle();
+    expect(wash(tag).color, RecipeStyle.journal.accent);
     await t.tap(find.text('清空筛选'));
     await t.pumpAndSettle();
     expect(find.text('菜品30'), findsOneWidget);

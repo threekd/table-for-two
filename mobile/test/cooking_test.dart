@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:table_for_two/design/tag_filter.dart';
 import 'package:table_for_two/features/account/account_api.dart';
 import 'package:table_for_two/features/recipes/recipe_view.dart';
 
@@ -139,28 +140,53 @@ void main() {
   ) async {
     await mount(t, TaggedKitchen());
     await tap(t, find.text('菜谱'));
+    expect(find.byTooltip('阅读设置'), findsNothing);
+    expect(find.text('Aa'), findsNothing);
     expect(find.text('主食'), findsNothing);
     expect(find.text('全部菜谱'), findsNothing);
     expect(
       t.getCenter(find.text('鸡蛋')).dx,
       lessThan(t.getCenter(find.text('蔬菜')).dx),
     );
+    FilterTag quickTag(String name) => t.widget<FilterTag>(
+      find.byWidgetPredicate(
+        (w) => w is FilterTag && w.underline && w.name == name,
+      ),
+    );
+    expect(quickTag('全部').selected, isTrue);
+    expect(quickTag('鸡蛋').selected, isFalse);
+    expect(find.byIcon(Icons.chevron_right), findsNothing);
     await tap(t, find.text('鸡蛋'));
     expect(find.text('手撕包菜'), findsNothing);
     expect(find.text('香椿炒蛋'), findsOneWidget);
     await tap(t, find.byTooltip('展开菜谱标签'));
-    final eggChip = find.widgetWithText(FilterChip, '鸡蛋');
+    Finder sheetTag(String name) => find.byWidgetPredicate(
+      (w) => w is FilterTag && !w.underline && w.name == name,
+    );
+    final eggChip = sheetTag('鸡蛋');
+    expect(t.widget<FilterTag>(eggChip).selected, isTrue);
+    expect(find.byType(FilterChip), findsNothing);
     final chipRect = t.getRect(eggChip);
-    await tap(t, find.widgetWithText(FilterChip, '蔬菜'));
+    await tap(t, sheetTag('蔬菜'));
     expect(t.getRect(eggChip), chipRect);
     await tap(t, find.text('查看 1 道菜谱'));
+    expect(quickTag('鸡蛋').selected, isTrue);
+    expect(quickTag('蔬菜').selected, isTrue);
+    expect(quickTag('全部').selected, isFalse);
+    expect(find.byType(Badge), findsNothing);
     expect(find.text('香椿炒蛋'), findsNothing);
     expect(find.text('洋葱炒鸡蛋'), findsOneWidget);
     await tap(t, find.byTooltip('搜索菜谱'));
+    expect(find.text('Aa'), findsNothing);
     await t.enterText(find.byType(TextField), '香椿');
     await t.pump(const Duration(milliseconds: 350));
     await t.pumpAndSettle();
     expect(find.text('没有符合筛选条件的菜谱'), findsOneWidget);
+    await tap(t, find.byTooltip('展开菜谱标签'));
+    expect(find.text('查看 0 道菜谱'), findsOneWidget);
+    await tap(t, find.text('重置'));
+    expect(find.text('查看 1 道菜谱'), findsOneWidget);
+    await tap(t, find.byTooltip('关闭'));
     await tap(t, find.text('取消'));
     expect(find.text('香椿炒蛋'), findsNothing);
     await tap(t, find.text('全部'));

@@ -9,10 +9,6 @@ class MenuIndex {
         for (final t in rows(data, 'tags'))
           t['id'] as String: t['name'] as String,
       },
-      tones = {
-        for (final t in rows(data, 'tags'))
-          t['id'] as String: t['tone'] as int?,
-      },
       categories = {
         for (final t in rows(data, 'categories'))
           t['id'] as String: t['name'] as String,
@@ -21,7 +17,6 @@ class MenuIndex {
   final List<Dish> dishes;
   final bool hasFavorites;
   final Map<String, String> tags, categories;
-  final Map<String, int?> tones;
   List<Dish> match(
     String query,
     Set<String> filters,

@@ -135,6 +135,7 @@ void main() {
       await tap(find.textContaining('重试'));
       expect(find.byType(FavoriteButton), findsNothing);
       expect(find.byTooltip('阅读设置'), findsOneWidget);
+      expect(find.text('Aa'), findsOneWidget);
       expect(find.text('主料'), findsOneWidget);
       expect(find.text('调料'), findsOneWidget);
       expect(find.text('能够均匀覆盖锅底'), findsOneWidget);

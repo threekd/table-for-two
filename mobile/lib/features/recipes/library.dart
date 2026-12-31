@@ -1299,17 +1299,18 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                               icon: const PenIcon('search', Icons.search),
                               onPressed: beginSearch,
                             ),
-                          IconButton(
-                            tooltip: '阅读设置',
-                            onPressed: settings,
-                            icon: const Text(
-                              'Aa',
-                              style: TextStyle(
-                                fontSize: 19,
-                                fontWeight: FontWeight.w600,
+                          if (dish != null)
+                            IconButton(
+                              tooltip: '阅读设置',
+                              onPressed: settings,
+                              icon: const Text(
+                                'Aa',
+                                style: TextStyle(
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
-                          ),
                           if (dish != null || !hasTable)
                             IconButton(
                               tooltip: '刷新',
@@ -1386,6 +1387,10 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                           if (dish == null && hasTable)
                             RecipeTags(
                               recipes: showSearch ? original : dishes,
+                              searchResults:
+                                  showSearch && search.text.trim().isNotEmpty
+                                  ? dishes
+                                  : null,
                               selected: recipeTags,
                               onChanged: filterRecipes,
                             ),
@@ -1637,29 +1642,33 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                       }
                     },
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 9),
+                padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Row(
                   children: [
                     DishPicture(
                       name: d.name,
                       ingredients: d.ingredients,
-                      width: 66,
+                      width: 80,
                       cover: d.cover,
                       cutout: d.cutout,
                       fetch: repository.thumbnail,
                     ),
-                    const SizedBox(width: 14),
+                    const SizedBox(width: 18),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          matchText(d.name, s.heading(19), lines: 3),
-                          if (!d.hasSteps || hint.isNotEmpty)
+                          matchText(d.name, s.heading(20), lines: 3),
+                          if (d.hasSteps && hint.isNotEmpty)
                             Padding(
                               padding: const EdgeInsets.only(top: 4),
                               child: matchText(
-                                !d.hasSteps ? '待补充菜谱' : hint,
-                                TextStyle(color: s.muted, fontSize: 14),
+                                hint,
+                                TextStyle(
+                                  fontFamily: s.painted ? 'MenuKai' : null,
+                                  color: s.muted.withValues(alpha: .9),
+                                  fontSize: 15,
+                                ),
                                 highlight: !d.name.contains(search.text.trim()),
                                 lines: 1,
                               ),
@@ -1672,12 +1681,11 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                         current ? '本餐' : '未上架',
                         style: TextStyle(color: s.muted, fontSize: 13),
                       ),
-                    const Icon(Icons.chevron_right, size: 20),
                   ],
                 ),
               ),
             ),
-            const PaperRule(),
+            const Opacity(opacity: .55, child: PaperRule()),
           ],
         );
       },

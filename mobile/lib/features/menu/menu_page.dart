@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../design/dish_picture.dart';
 import '../../design/recipe_style.dart';
+import '../../design/tag_filter.dart';
 import '../account/account_api.dart';
 import '../recipes/recipes.dart';
 import 'favorites.dart';
@@ -108,23 +109,6 @@ class MenuPageState extends State<MenuPage> {
       });
     }
     return false;
-  }
-
-  Color tagColor(String id, RecipeStyle style) {
-    final shade = index?.tones[id];
-    const palette = [
-      0xffe4f1d9,
-      0xffffe7ce,
-      0xfffff0c4,
-      0xffffdfd5,
-      0xffede4f6,
-      0xffdcedfa,
-      0xfff9e0eb,
-      0xffeee3da,
-    ];
-    return shade == null
-        ? style.accent
-        : Color(palette[shade % palette.length]);
   }
 
   String term = '';
@@ -533,112 +517,18 @@ class MenuPageState extends State<MenuPage> {
 
   Future<void> selectTags() async {
     focus.unfocus();
-    final pending = {...filters};
     if (modern) viewing = true;
-    final selection = await showModalBottomSheet<Set<String>>(
+    final selection = await showTagFilter(
       context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, update) {
-          final results = matching(pending);
-          final counts = index?.counts(results) ?? {};
-          return SheetFrame(
-            header: const SheetTitle('按标签筛选'),
-            body: SingleChildScrollView(
-              child: LayoutBuilder(
-                builder: (context, box) {
-                  final style = RecipeStyle.of(context);
-                  final cols =
-                      box.maxWidth < 312 ||
-                          MediaQuery.textScalerOf(context).scale(15) > 18
-                      ? 2
-                      : 3;
-                  return Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    children: [
-                      for (final entry in tags.entries)
-                        SizedBox(
-                          width: (box.maxWidth - (cols - 1) * 10) / cols,
-                          child: OutlinedButton(
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                              ),
-                              backgroundColor: pending.contains(entry.key)
-                                  ? tagColor(entry.key, style)
-                                  : null,
-                              side: BorderSide(color: style.rule, width: .8),
-                            ),
-                            onPressed:
-                                modern &&
-                                    !pending.contains(entry.key) &&
-                                    (counts[entry.key] ?? 0) == 0
-                                ? null
-                                : () => update(() {
-                                    if (!pending.remove(entry.key)) {
-                                      pending.add(entry.key);
-                                    }
-                                  }),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                if (pending.contains(entry.key))
-                                  const PenIcon('check', Icons.check, size: 16),
-                                Flexible(
-                                  child: Text(
-                                    modern
-                                        ? '${entry.value} ${counts[entry.key] ?? 0}'
-                                        : entry.value,
-                                    style: style.heading(16),
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
-                  );
-                },
-              ),
-            ),
-            footer: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const PaperRule(),
-                Text(
-                  pending.isEmpty
-                      ? '可选择多个标签'
-                      : '已选 ${pending.length} 个标签，菜品需同时符合。',
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => update(pending.clear),
-                        child: const Text('重置'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      flex: 2,
-                      child: FilledButton(
-                        onPressed: () => Navigator.pop(ctx, pending),
-                        child: Text(
-                          modern ? '查看 ${results.length} 道菜' : '查看结果',
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          );
-        },
-      ),
+      tags: tags,
+      selected: filters,
+      match: (pending) {
+        final results = matching(pending);
+        return (
+          action: modern ? '查看 ${results.length} 道菜' : '查看结果',
+          available: modern ? index?.counts(results).keys.toSet() : null,
+        );
+      },
     );
     if (modern && mounted) {
       viewing = false;
@@ -845,12 +735,12 @@ class MenuPageState extends State<MenuPage> {
                           },
                         ),
                       for (final id in filters)
-                        InputChip(
-                          backgroundColor: style.accent,
-                          side: BorderSide.none,
-                          labelStyle: style.heading(15),
-                          label: Text(tags[id] ?? ''),
-                          onDeleted: () {
+                        FilterTag(
+                          key: ValueKey(id),
+                          name: tags[id] ?? '',
+                          selected: true,
+                          removable: true,
+                          onTap: () {
                             filters.remove(id);
                             reset();
                           },
@@ -1281,6 +1171,8 @@ class _FilterPill extends StatelessWidget {
       selected: active,
       child: InkWell(
         onTap: onTap,
+        splashFactory: NoSplash.splashFactory,
+        highlightColor: Colors.transparent,
         customBorder: const StadiumBorder(),
         child: ConstrainedBox(
           constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
