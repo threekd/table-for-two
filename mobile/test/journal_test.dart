@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:table_for_two/design/dish_picture.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:table_for_two/features/account/account_api.dart';
 import 'package:table_for_two/features/recipes/library.dart';
@@ -221,6 +222,139 @@ class RatingRecords extends ExtendedRecords {
 }
 
 void main() {
+  testWidgets(
+    'timeline counts regular dishes only and puts rice below the rating',
+    (t) async {
+      final api = ExtendedRecords();
+      api.record['items'][0]['writing'] = [
+        {
+          'topic': 'rating',
+          'stars': 4,
+          'body': '',
+          'item_id': '1',
+          'author': '家人',
+        },
+      ];
+      api.record['items'][1] = {
+        ...api.soup,
+        'is_simple': true,
+        'name': '米饭',
+        'note': '两小碗',
+        'cutout': {'id': '42'},
+      };
+      await start(t, api);
+      await tap(t, find.text('食记'));
+      expect(find.text('1 道'), findsOneWidget);
+      expect(find.text('两小碗'), findsNothing);
+      expect(find.text('其他'), findsNothing);
+      expect(
+        t.getTopLeft(find.text('米饭')).dy,
+        greaterThan(t.getBottomLeft(find.text('★★★★☆')).dy),
+      );
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is DishPicture && w.cutout == '42' && w.width == 32,
+        ),
+        findsOneWidget,
+      );
+      await tap(t, find.text('米饭'));
+      expect(find.text('食记详情'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'simple-only timeline wraps on a small screen without a dish count',
+    (t) async {
+      final api = ExtendedRecords();
+      api.record['items'][0] = {...egg('一杯'), 'name': '牛奶', 'is_simple': true};
+      api.record['items'][1] = {
+        ...api.soup,
+        'name': '自制全麦紫薯红枣燕麦核桃馒头',
+        'is_simple': true,
+      };
+      await start(t, api);
+      t.view.physicalSize = const Size(320, 720);
+      await tap(t, find.text('食记'));
+      expect(find.textContaining(RegExp(r'\d+ (道|项)')), findsNothing);
+      expect(find.text('一杯'), findsNothing);
+      expect(
+        find.byWidgetPredicate((w) => w is DishPicture && w.width == 42),
+        findsNWidgets(2),
+      );
+      expect(
+        t.getTopLeft(find.textContaining('紫薯')).dy,
+        greaterThan(t.getBottomLeft(find.text('牛奶')).dy),
+      );
+    },
+  );
+
+  testWidgets('mixed meal offers ratings only for ordinary dishes', (t) async {
+    final api = RatingRecords();
+    api.record['items'][1] = {
+      ...api.soup,
+      'name': '米饭',
+      'note': '两小碗',
+      'is_simple': true,
+    };
+    api.notes.add({
+      'mine': false,
+      'author': '家人',
+      'item_id': '2',
+      'topic': 'rating',
+      'stars': 3,
+      'body': '有些硬',
+    });
+    await start(t, api);
+    t.view.physicalSize = const Size(320, 670);
+    await tap(t, find.text('餐桌'));
+    expect(find.byTooltip('炒蛋4 星'), findsOneWidget);
+    expect(find.byTooltip('米饭4 星'), findsNothing);
+    expect(find.text('其他'), findsOneWidget);
+    expect(find.text('有些硬'), findsNothing);
+    await tap(t, find.text('米饭'));
+    expect(find.text('有些硬'), findsNothing);
+    expect(find.text('写烹饪心得'), findsNothing);
+    expect(find.text('写评价'), findsNothing);
+    expect(find.text('味道怎么样？'), findsNothing);
+    expect(find.text('添加成品照'), findsOneWidget);
+    await back(t);
+    await tap(t, find.text('食记详情 ›'));
+    expect(find.text('其他'), findsOneWidget);
+    await tap(t, find.text('米饭'));
+    expect(find.text('编辑评价'), findsNothing);
+    expect(find.text('写评价'), findsNothing);
+  });
+
+  testWidgets(
+    'simple breakfast keeps existing lessons without prompting for more',
+    (t) async {
+      final api = RatingRecords();
+      for (final i in api.record['items']) {
+        i['is_simple'] = true;
+        api.notes.add({
+          'mine': i['id'] == '1',
+          'author': '家人',
+          'item_id': i['id'],
+          'topic': 'lesson',
+          'body': '提前泡好',
+        });
+      }
+      await start(t, api);
+      await tap(t, find.text('餐桌'));
+      expect(find.text('其他'), findsNothing);
+      expect(find.text('评价'), findsNothing);
+      final arrows = find.byIcon(Icons.chevron_right);
+      expect(arrows, findsNWidgets(2));
+      expect(t.getCenter(arrows.first).dx, t.getCenter(arrows.last).dx);
+      await tap(t, find.text('汤'));
+      expect(find.text('提前泡好'), findsOneWidget);
+      expect(find.text('写烹饪心得'), findsNothing);
+      await back(t);
+      await tap(t, find.text('炒蛋'));
+      expect(find.text('编辑烹饪心得'), findsOneWidget);
+    },
+  );
+
   testWidgets(
     'compact table keeps partner rating read only and protects inline draft',
     (t) async {

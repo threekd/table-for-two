@@ -1904,6 +1904,10 @@
             "title": "Dish Id",
             "type": "string"
           },
+          "is_simple": {
+            "title": "Is Simple",
+            "type": "boolean"
+          },
           "item_id": {
             "title": "Item Id",
             "type": "string"
@@ -1932,6 +1936,7 @@
         "required": [
           "item_id",
           "dish_id",
+          "is_simple",
           "name",
           "cover",
           "cutout"

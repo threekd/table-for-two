@@ -142,7 +142,7 @@ int dishArt(String name, [List<String> ingredients = const []]) {
     if (has('包子|小笼包|馒头')) return 29;
     if (has('粥')) return 30;
     if (has('饼干|曲奇')) return 33;
-    if (has('饮料|饮品|果汁|奶茶|柠檬茶|咖啡')) return 35;
+    if (has('饮料|饮品|果汁|奶茶|柠檬茶|咖啡|^(纯牛奶|牛奶|豆浆|酸奶)\$')) return 35;
     if (has('水果|果盘')) return 34;
     if (has('番茄|西红柿') && has('蛋')) return 15;
     if (has('鸡翅|翅中|翅根')) return 1;

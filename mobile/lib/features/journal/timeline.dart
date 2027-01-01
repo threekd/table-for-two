@@ -21,6 +21,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart' show HapticFeedback;
 part 'served.dart';
+part 'simple_items.dart';
 part 'rating_ui.dart';
 part 'filters.dart';
 part 'memories.dart';
@@ -433,7 +434,12 @@ class TimelineState extends State<Timeline> {
     ];
     final rated = <({Json dish, List<Json> ratings})>[];
     final other = <Json>[];
+    final simple = <Json>[];
     for (final dish in c.dishes) {
+      if (dish['is_simple'] == true) {
+        simple.add(dish);
+        continue;
+      }
       final ratings = (dish['writing'] as List? ?? [])
           .cast<Json>()
           .where((w) => w['topic'] == 'rating')
@@ -444,6 +450,7 @@ class TimelineState extends State<Timeline> {
         rated.add((dish: dish, ratings: ratings));
       }
     }
+    final regularCount = rated.length + other.length;
     final notes = [
       ...c.diaries,
       if (_query.q.isNotEmpty)
@@ -516,10 +523,11 @@ class TimelineState extends State<Timeline> {
                             ),
                           ),
                         ),
-                        Text(
-                          '${c.dishes.length} 道',
-                          style: TextStyle(color: style.muted),
-                        ),
+                        if (regularCount > 0)
+                          Text(
+                            '$regularCount 道',
+                            style: TextStyle(color: style.muted),
+                          ),
                         const PenIcon('right', Icons.chevron_right, size: 16),
                       ],
                     ),
@@ -527,6 +535,7 @@ class TimelineState extends State<Timeline> {
                       NotePaper(
                         tint: Colors.white,
                         child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             AspectRatio(
                               aspectRatio: ids.length == 2 ? 1.8 : 1.38,
@@ -575,9 +584,9 @@ class TimelineState extends State<Timeline> {
                                 ],
                               ),
                             ),
-                            if (rated.isEmpty) ...[
+                            if (rated.isEmpty && other.isNotEmpty) ...[
                               const SizedBox(height: 6),
-                              _names(other, style, false),
+                              _names(other, style, false, widget.api),
                             ],
                           ],
                         ),
@@ -612,6 +621,40 @@ class TimelineState extends State<Timeline> {
                           other,
                           style,
                           rated.isEmpty && other.length <= 3,
+                          widget.api,
+                        ),
+                      ),
+                    if (simple.isNotEmpty)
+                      Padding(
+                        padding: EdgeInsets.only(
+                          top: regularCount == 0 ? 8 : 2,
+                          bottom: 10,
+                        ),
+                        child: Wrap(
+                          spacing: 16,
+                          runSpacing: 6,
+                          children: [
+                            for (final dish in simple)
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _thumbnail(
+                                    widget.api,
+                                    dish,
+                                    regularCount == 0 ? 42 : 32,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      dish['name'],
+                                      style: style
+                                          .heading(regularCount == 0 ? 16 : 15)
+                                          .copyWith(color: style.muted),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                          ],
                         ),
                       ),
                     for (final n in notes)
@@ -770,8 +813,15 @@ class _Line extends CustomPainter {
   bool shouldRepaint(_Line old) => show != old.show || end != old.end;
 }
 
-Widget _names(List<Json> dishes, RecipeStyle s, bool art) => Wrap(
-  alignment: WrapAlignment.center,
+Widget _thumbnail(Journal api, Json dish, double width) => DishPicture(
+  name: dish['name'],
+  cover: dish['cover']?['id'],
+  cutout: dish['cutout']?['id'],
+  fetch: api.recipes.thumbnail,
+  width: width,
+);
+
+Widget _names(List<Json> dishes, RecipeStyle s, bool art, Journal api) => Wrap(
   spacing: 8,
   runSpacing: 4,
   children: [
@@ -779,12 +829,7 @@ Widget _names(List<Json> dishes, RecipeStyle s, bool art) => Wrap(
       Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (art)
-            SizedBox(
-              width: 60,
-              height: 46,
-              child: FoodArt(dishArt(d['name'], const []), large: false),
-            ),
+          if (art) _thumbnail(api, d, 60),
           Text(d['name'], style: s.heading(16)),
         ],
       ),
@@ -946,6 +991,15 @@ class _JournalDetailState extends State<JournalDetail> {
   Widget build(BuildContext context) {
     final m = record;
     final api = widget.api;
+    final simple = m?.items.where((i) => i.simple).toList() ?? <MealItem>[];
+    Future<void> openItem(MealItem i) async {
+      await page<void>(
+        context,
+        DishMemory(api, memory!, i, widget.read, widget.changed),
+      );
+      if (mounted) load();
+    }
+
     final style = RecipeStyle.of(context);
     return Scaffold(
       appBar: AppBar(
@@ -1004,8 +1058,13 @@ class _JournalDetailState extends State<JournalDetail> {
                     child: Text(m.note!),
                   ),
                 const PaperRule(),
-                Text('实做 · ${m.items.length} 道', style: style.heading(19)),
-                for (final i in m.items)
+                Text(
+                  simple.isEmpty
+                      ? '实做 · ${m.items.length} 道'
+                      : '这一餐 · ${m.items.length} 项',
+                  style: style.heading(19),
+                ),
+                for (final i in m.items.where((i) => !i.simple))
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: DishPicture(
@@ -1022,19 +1081,15 @@ class _JournalDetailState extends State<JournalDetail> {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: memory?.enabled != true
                         ? () => widget.read(i)
-                        : () async {
-                            await page<void>(
-                              context,
-                              DishMemory(
-                                api,
-                                memory!,
-                                i,
-                                widget.read,
-                                widget.changed,
-                              ),
-                            );
-                            if (mounted) load();
-                          },
+                        : () => openItem(i),
+                  ),
+                if (simple.isNotEmpty)
+                  _SimpleItems(
+                    api: api,
+                    data: memory,
+                    items: simple,
+                    mixed: simple.length < m.items.length,
+                    onOpen: memory?.enabled == true ? openItem : null,
                   ),
                 if (memory?.enabled == true) ...[
                   const PaperRule(),

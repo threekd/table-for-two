@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import case, func, literal_column, or_, select
 
 from app.db.database import transaction
 from app.db.schema_001 import media, users
@@ -45,6 +45,7 @@ class Writing(BaseModel):
 class JournalDish(BaseModel):
     item_id: str
     dish_id: str
+    is_simple: bool
     name: str
     cover: Media | None
     cutout: Media | None
@@ -84,11 +85,24 @@ def completed():
     )
 
 
+def visible_entry():
+    # Older clients could leave ratings on simple dishes.
+    simple = (
+        select(meal_items.c.id)
+        .join(dishes, dishes.c.id == meal_items.c.dish_id)
+        .where(literal_column("dishes.is_simple") == 1)
+        .correlate(None)
+    )
+    return or_(entries.c.topic != "rating", entries.c.item_id.not_in(simple))
+
+
 def search(query, keyword, ids, kinds, content):
     m, i, e = meals.c, meal_items.c, entries.c
     actual = select(i.id).where(i.meal_id == m.id, i.is_actual == 1).correlate(meals)
     visible = select(e.id).where(
-        e.meal_id == m.id, or_(e.item_id.is_(None), e.item_id.in_(actual))
+        e.meal_id == m.id,
+        or_(e.item_id.is_(None), e.item_id.in_(actual)),
+        visible_entry(),
     )
     if ids:
         query = query.where(actual.where(i.dish_id.in_(ids)).exists())
@@ -219,6 +233,7 @@ def journal(
                         JournalDish(
                             item_id=i.id,
                             dish_id=i.dish_id,
+                            is_simple=i.is_simple,
                             name=i.name,
                             cover=i.cover,
                             cutout=i.cutout,
@@ -269,7 +284,7 @@ def extras(db, user, ids, dish=None, diaries=None):
             select(entries, users.c.nickname, users.c.avatar_id, presets.c.preset)
             .join(users, users.c.id == entries.c.author_id)
             .outerjoin(presets, presets.c.user_id == users.c.id)
-            .where(entries.c.meal_id.in_(ids))
+            .where(entries.c.meal_id.in_(ids), visible_entry())
         )
         if dish:
             query = query.where(
@@ -319,15 +334,21 @@ class Entry(Input):
     stars: int | None = Field(None, ge=1, le=5)
 
 
-def check_item(db, row, item):
-    if not db.scalar(
-        select(meal_items.c.id).where(
+def check_item(db, row, item, *, rating=False):
+    simple = db.scalar(
+        select(literal_column("dishes.is_simple"))
+        .select_from(meal_items)
+        .join(dishes, dishes.c.id == meal_items.c.dish_id)
+        .where(
             meal_items.c.id == int(item),
             meal_items.c.meal_id == row.id,
             meal_items.c.is_actual == 1,
         )
-    ):
+    )
+    if simple is None:
         raise Problem(404, "not_found", "本餐没有这道实做菜")
+    if rating and simple:
+        raise Problem(422, "validation_failed", "简单菜品不支持评价")
 
 
 @router.put("/{meal_id}/writing")
@@ -340,7 +361,7 @@ def write(request: Request, meal_id: Id, data: Entry) -> JournalDetail:
         user, _, _ = check_session(request, db)
         row = require_done(db, meal_id, data.rev)
         if data.item_id:
-            check_item(db, row, data.item_id)
+            check_item(db, row, data.item_id, rating=data.topic == "rating")
         stamp = now()
         key = {
             "meal_id": row.id,
@@ -534,7 +555,7 @@ def save_rating(
         row = find(db, int(meal_id))
         if row.status != "completed":
             raise Problem(422, "invalid_state", "请先确认开饭")
-        check_item(db, row, item_id)
+        check_item(db, row, item_id, rating=data.after is not None)
         key = dict(
             meal_id=row.id, author_id=user.id, item_id=int(item_id), topic="rating"
         )

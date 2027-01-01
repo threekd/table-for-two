@@ -210,6 +210,35 @@ def test_search_filters(dinner):
     assert find(q="辣椒diary")["matched"] == 1
 
 
+def test_simple_items_exclude_legacy_ratings_and_reject_both_writers(dinner):
+    p = dinner[2]
+    meal = p.post(OPEN, json=actual(1, 2)).json()
+    first, second = meal["items"]
+    url = f"journal/1/items/{first['id']}/rating"
+    score = {"stars": 4, "body": "米饭软硬合适"}
+    change = {"before": None, "after": score}
+    assert p.put(url, json=change).is_success
+    with transaction(p.app.state.engine, write=True) as db:
+        db.connection().exec_driver_sql(
+            "UPDATE dishes SET is_simple=1 WHERE id=?", (int(first["dish_id"]),)
+        )
+    detail = p.get("journal/1").json()
+    assert not detail["writing"]
+    summary = p.get("journal").json()["items"][0]["dishes"]
+    assert [d["is_simple"] for d in summary] == [True, False]
+    assert not summary[0]["writing"]
+    assert not p.get("journal", params={"q": score["body"]}).json()["matched"]
+    assert p.put(url, json=change).status_code == 422
+    entry = {
+        "rev": detail["meal"]["rev"],
+        "item_id": first["id"],
+        "topic": "rating",
+        **score,
+    }
+    assert p.put("journal/1/writing", json=entry).status_code == 422
+    assert p.put(f"journal/1/items/{second['id']}/rating", json=change).is_success
+
+
 def test_item_ratings(dinner):
     web, headers, phone = dinner
     result = phone.post(OPEN, json=actual(1, 2)).json()

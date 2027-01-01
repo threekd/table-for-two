@@ -36,40 +36,41 @@ Widget writingSection(
             'rating' => '味道怎么样？',
             _ => title,
           }, style: style.heading(20)),
-          TextButton.icon(
-            icon: const Icon(Icons.edit_outlined, size: 18),
-            label: Text(mine == null ? '写$title' : '编辑$title'),
-            onPressed: () async {
-              if (topic == 'rating' && item != null && api.ratings.enabled) {
-                final fresh = await _editScore(context, api, data, item);
-                if (context.mounted && fresh != null) changed(fresh);
-                return;
-              }
-              final editor = WritingEditor(api, data.meal, item, topic, mine);
-              final fresh = topic == 'diary'
-                  ? await page<Memory>(
-                      context,
-                      Scaffold(
-                        appBar: AppBar(title: const PaperTitle('写日记')),
-                        body: SafeArea(child: editor),
-                      ),
-                    )
-                  : await showModalBottomSheet<Memory>(
-                      context: context,
-                      isScrollControlled: true,
-                      useSafeArea: true,
-                      builder: (ctx) => SafeArea(
-                        child: Padding(
-                          padding: EdgeInsets.only(
-                            bottom: MediaQuery.viewInsetsOf(ctx).bottom,
-                          ),
-                          child: editor,
+          if (topic != 'lesson' || item?.simple != true || mine != null)
+            TextButton.icon(
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              label: Text(mine == null ? '写$title' : '编辑$title'),
+              onPressed: () async {
+                if (topic == 'rating' && item != null && api.ratings.enabled) {
+                  final fresh = await _editScore(context, api, data, item);
+                  if (context.mounted && fresh != null) changed(fresh);
+                  return;
+                }
+                final editor = WritingEditor(api, data.meal, item, topic, mine);
+                final fresh = topic == 'diary'
+                    ? await page<Memory>(
+                        context,
+                        Scaffold(
+                          appBar: AppBar(title: const PaperTitle('写日记')),
+                          body: SafeArea(child: editor),
                         ),
-                      ),
-                    );
-              if (context.mounted && fresh != null) changed(fresh);
-            },
-          ),
+                      )
+                    : await showModalBottomSheet<Memory>(
+                        context: context,
+                        isScrollControlled: true,
+                        useSafeArea: true,
+                        builder: (ctx) => SafeArea(
+                          child: Padding(
+                            padding: EdgeInsets.only(
+                              bottom: MediaQuery.viewInsetsOf(ctx).bottom,
+                            ),
+                            child: editor,
+                          ),
+                        ),
+                      );
+                if (context.mounted && fresh != null) changed(fresh);
+              },
+            ),
         ],
       ),
       if (topic == 'rating')
@@ -483,7 +484,10 @@ class _DishMemoryState extends State<DishMemory> {
               label: Text(photos.isEmpty ? '添加成品照' : '管理成品照'),
             ),
             if (i.note != null) Text('本次备注 · ${i.note}'),
-            for (final topic in ['rating', 'lesson'])
+            for (final topic in [
+              if (!i.simple) 'rating',
+              if (!i.simple || data.notes('lesson', i.id).isNotEmpty) 'lesson',
+            ])
               writingSection(context, widget.api, data, topic, i, update),
           ],
         ),

@@ -132,6 +132,8 @@ class _ServedTableState extends State<ServedTable> {
           : widget.meal;
       final style = RecipeStyle.of(context);
       final ready = d != null && d.meal.rev >= widget.meal.rev;
+      final actual = m.items.where((i) => !i.skipped);
+      final simple = actual.where((i) => i.simple).toList();
       return NotePaper(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -149,7 +151,10 @@ class _ServedTableState extends State<ServedTable> {
                   ),
                 ),
                 const Swash(color: Color(0x33649b44), child: Text('已完成 ✓')),
-                Text('${m.count} 道菜', style: style.heading(17)),
+                Text(
+                  simple.isEmpty ? '${m.count} 道菜' : '${m.count} 项',
+                  style: style.heading(17),
+                ),
                 IconButton(
                   tooltip: '餐次操作',
                   onPressed: () => more(m),
@@ -177,13 +182,23 @@ class _ServedTableState extends State<ServedTable> {
                 child: const Text('未能刷新评价 · 重试'),
               ),
             const PaperRule(),
-            for (final item in m.items.where((i) => !i.skipped)) ...[
+            for (final item in actual.where((i) => !i.simple)) ...[
               _ServedDish(
                 key: ValueKey(item.id),
                 api: api,
                 item: item,
                 data: ready ? d : null,
                 open: ready ? () => detail(d, item) : null,
+              ),
+              const PaperRule(),
+            ],
+            if (simple.isNotEmpty) ...[
+              _SimpleItems(
+                api: api,
+                data: ready ? d : null,
+                items: simple,
+                mixed: simple.length < actual.length,
+                onOpen: ready ? (item) => detail(d, item) : null,
               ),
               const PaperRule(),
             ],
