@@ -457,7 +457,8 @@ void main() {
     expect(find.text('辣椒'), findsOneWidget);
     await tap(t, find.text('清空筛选'));
     expect(api.historyRequest!.queryParameters.containsKey('q'), isFalse);
-    expect(find.text('食记日历'), findsOneWidget);
+    expect(find.text('食记日历'), findsNothing);
+    expect(find.byTooltip('补记'), findsOneWidget);
   });
   testWidgets('compact journal, calendar month jump and prefilled backfill', (
     t,
@@ -469,7 +470,9 @@ void main() {
     t.platformDispatcher.textScaleFactorTestValue = 1.45;
     addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
     await tap(t, find.text('食记'));
-    await tap(t, find.text('食记日历'));
+    expect(find.byTooltip('餐桌足迹'), findsNothing);
+    await tap(t, find.textContaining('我们一起吃过'));
+    await tap(t, find.byTooltip('食记日历'));
     await tap(t, find.textContaining('2026年1月').last);
     await tap(t, find.byIcon(Icons.chevron_left).last);
     await tap(t, find.text('12月'));
@@ -585,7 +588,9 @@ void main() {
     final api = ExtendedRecords();
     await start(t, api);
     await tap(t, find.text('食记'));
-    await tap(t, find.text('食记日历'));
+    expect(find.byTooltip('餐桌足迹'), findsNothing);
+    await tap(t, find.textContaining('我们一起吃过'));
+    await tap(t, find.byTooltip('食记日历'));
     await tap(t, find.text('回到今天'));
     await back(t);
     await tap(t, find.textContaining('我们一起吃过'));
@@ -596,8 +601,8 @@ void main() {
     await back(t);
     await back(t);
     await back(t);
-    expect(find.text('补记'), findsOneWidget);
-    await tap(t, find.text('补记'));
+    expect(find.byTooltip('补记'), findsOneWidget);
+    await tap(t, find.byTooltip('补记'));
     expect(find.text('保存这顿饭'), findsOneWidget);
   });
 

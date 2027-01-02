@@ -174,7 +174,7 @@ class _GroupedMenuState extends State<_GroupedMenu> {
     final w = MediaQuery.sizeOf(context).width;
     final large = scaler.scale(16) >= 21;
     final pic = _pictureWidth(w, large);
-    final railWidth = grouped ? (w * .22).clamp(76.0, 92.0) : 0.0;
+    final railWidth = grouped ? _railWidth(w, scaler) : 0.0;
     final available = (width - railWidth - pic - 74).clamp(30.0, width);
     header = math.max(38, scaler.scale(19) * 1.65 + 8);
     railHeight = math.max(54, scaler.scale(16) * 2.9 + 9);
@@ -219,7 +219,10 @@ class _GroupedMenuState extends State<_GroupedMenu> {
       if (!grouped && !dish.name.toLowerCase().contains(widget.term)) {
         h += scaler.scale(14) * 1.65 + 4;
       }
-      line(dish, h + 16);
+      line(
+        dish,
+        math.max(h + 16, (80 + (w - 360) * .1).clamp(76.0, 88.0).toDouble()),
+      );
     }
     painter.dispose();
     final anchor = anchors[scope];
@@ -298,9 +301,9 @@ class _GroupedMenuState extends State<_GroupedMenu> {
           children: [
             if (grouped) ...[
               SizedBox(
-                width: (MediaQuery.sizeOf(context).width * .22).clamp(
-                  76.0,
-                  92.0,
+                width: _railWidth(
+                  MediaQuery.sizeOf(context).width,
+                  MediaQuery.textScalerOf(context),
                 ),
                 child: ListView.builder(
                   controller: rail,
@@ -323,7 +326,7 @@ class _GroupedMenuState extends State<_GroupedMenu> {
                                   child: Tooltip(
                                     message: blocks[i].title,
                                     child: Swash(
-                                      brush: style.painted ? 5 : null,
+                                      brush: style.painted ? 12 : null,
                                       color: active
                                           ? Color.lerp(
                                               style.accent,
@@ -449,5 +452,8 @@ class _GroupedMenuState extends State<_GroupedMenu> {
 }
 
 double _pictureWidth(double w, bool large) => large
-    ? 56.0
-    : (w < 390 ? 74 + (w - 360) * .45 : 88 + (w - 390) * .2).clamp(64.0, 96.0);
+    ? 56
+    : (w < 360 ? 67 + (w - 360) * .2 : 67 + (w - 360) * .12).clamp(59.0, 76.0);
+double _railWidth(double w, TextScaler scale) => math
+    .max((82 + (w - 360) * .16).clamp(76.0, 94.0), scale.scale(16) * 4 + 10)
+    .clamp(76.0, w < 320 ? 110.0 : w * .39);

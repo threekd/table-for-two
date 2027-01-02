@@ -29,12 +29,12 @@ class RecipeStyle extends ThemeExtension<RecipeStyle> {
   });
   static const journal = RecipeStyle(
     painted: true,
-    paper: Color(0xfffff7f5),
+    paper: Color(0xfffffaf6),
     ink: Color(0xff3b2019),
-    muted: Color(0xff775e56),
-    accent: Color(0xffffd6d2),
-    marker: Color(0xffffe695),
-    portion: Color(0xffdaefc8),
+    muted: Color(0xff795f55),
+    accent: Color(0xfff8d5ce),
+    marker: Color(0xfffbe6a7),
+    portion: Color(0xffddeacd),
     rule: Color(0xff997469),
     font: 'MaShanZheng',
   );
@@ -53,6 +53,16 @@ class RecipeStyle extends ThemeExtension<RecipeStyle> {
   static ThemeData theme(Appearance choice) {
     final s = choice == Appearance.journal ? journal : minimal;
     return ThemeData(
+      fontFamily: s.painted ? 'MenuKai' : null,
+      splashFactory: s.painted ? NoSplash.splashFactory : null,
+      highlightColor: s.painted ? s.marker.withValues(alpha: .16) : null,
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          textStyle: s.body(16),
+          foregroundColor: s.ink,
+          overlayColor: s.painted ? s.ink : null,
+        ),
+      ),
       scaffoldBackgroundColor: s.paper,
       extensions: [s],
       colorScheme: ColorScheme.light(
@@ -67,9 +77,12 @@ class RecipeStyle extends ThemeExtension<RecipeStyle> {
       iconTheme: IconThemeData(color: s.ink),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: s.ink,
-        actionTextColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        actionTextColor: s.painted ? const Color(0xffa43e28) : s.paper,
+        backgroundColor: s.painted ? const Color(0xfffffaf1) : s.ink,
+        contentTextStyle: s
+            .body(16)
+            .copyWith(color: s.painted ? s.ink : s.paper),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: s.painted ? const Color(0xfffffaf1) : s.paper,
@@ -83,13 +96,14 @@ class RecipeStyle extends ThemeExtension<RecipeStyle> {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           minimumSize: const Size(64, 48),
-          textStyle: s.heading(18),
+          textStyle: s.body(18),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(64, 48),
           side: BorderSide(color: s.ink),
+          textStyle: s.body(17),
         ),
       ),
 
@@ -113,12 +127,21 @@ class RecipeStyle extends ThemeExtension<RecipeStyle> {
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
       ),
       appBarTheme: AppBarTheme(
+        centerTitle: true,
+        titleTextStyle: s.heading(22),
+        surfaceTintColor: Colors.transparent,
         backgroundColor: s.paper,
         foregroundColor: s.ink,
         scrolledUnderElevation: 0,
       ),
     );
   }
+
+  TextStyle body(double size) => TextStyle(
+    fontFamily: painted ? 'MenuKai' : null,
+    fontSize: size,
+    height: 1.35,
+  );
 
   TextStyle heading(double size) => TextStyle(
     fontSize: size,
@@ -324,6 +347,57 @@ class NotePaper extends StatelessWidget {
           const Tape(),
         ],
       ],
+    );
+  }
+}
+
+class HomeDestination extends StatelessWidget {
+  const HomeDestination({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.selected,
+  });
+  final String label;
+  final Widget icon;
+  final bool selected;
+  @override
+  Widget build(BuildContext context) {
+    final style = RecipeStyle.of(context);
+    final text = MediaQuery.textScalerOf(context).scale(15);
+    return SizedBox(
+      height: 64 + (text - 15).clamp(0, 40) * 2,
+      child: Center(
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(end: selected ? 1.0 : 0.0),
+          duration: Duration(
+            milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 150,
+          ),
+          builder: (_, t, child) => Swash(
+            brush: 12,
+            color: style.accent.withValues(alpha: t),
+            child: child!,
+          ),
+          child: SizedBox(
+            width: 48 + (text - 15).clamp(0, 14),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                icon,
+                Text(
+                  label,
+                  style: style
+                      .body(15)
+                      .copyWith(
+                        height: 1.2,
+                        color: selected ? style.ink : style.muted,
+                      ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

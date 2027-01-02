@@ -51,57 +51,6 @@ class _ServedTableState extends State<ServedTable> {
     await ratings.read(m.id);
   }
 
-  Future<void> more(Meal m) async {
-    final result = await showModalBottomSheet<int>(
-      context: context,
-      showDragHandle: true,
-      useSafeArea: true,
-      builder: (ctx) => SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              PaperTitle(m.name),
-              ListTile(
-                leading: Icon(
-                  m.photos.isEmpty
-                      ? Icons.photo_camera_outlined
-                      : Icons.photo_library_outlined,
-                ),
-                title: Text(m.photos.isEmpty ? '补拍合照' : '管理合照'),
-                trailing: m.photos.isEmpty
-                    ? null
-                    : Text('${m.photos.length} 张'),
-                onTap: () => Navigator.pop(ctx, 1),
-              ),
-              ListTile(
-                leading: const Icon(Icons.edit_outlined),
-                title: const Text('更正这顿饭'),
-                onTap: () => Navigator.pop(ctx, 2),
-              ),
-              ListTile(
-                leading: const Icon(Icons.auto_stories_outlined),
-                title: const Text('查看完整食记'),
-                onTap: () => Navigator.pop(ctx, 3),
-              ),
-              const PaperRule(),
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('取消'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (!mounted || result == null) return;
-    if (result == 3) {
-      widget.open();
-      return;
-    }
-    await edit(m, result == 1);
-  }
-
   Future<void> diary(Memory d) async {
     final mine = d.notes('diary').where((n) => n['mine'] == true).firstOrNull;
     final result = await page<Memory>(
@@ -155,10 +104,24 @@ class _ServedTableState extends State<ServedTable> {
                   simple.isEmpty ? '${m.count} 道菜' : '${m.count} 项',
                   style: style.heading(17),
                 ),
-                IconButton(
+                TableMore<int>(
                   tooltip: '餐次操作',
-                  onPressed: () => more(m),
-                  icon: const PenIcon('more', Icons.more_horiz),
+                  choices: [
+                    if (m.photos.isEmpty)
+                      (1, 'camera', Icons.photo_camera_outlined, '补拍合照')
+                    else
+                      (1, 'photo', Icons.photo_library_outlined, '管理合照'),
+                    (2, 'edit', Icons.edit_outlined, '更正这顿饭'),
+                    (3, 'journal', Icons.auto_stories_outlined, '查看完整食记'),
+                  ],
+                  onSelected: (choice) {
+                    if (!mounted || widget.meal.id != m.id) return;
+                    if (choice == 3) {
+                      widget.open();
+                    } else {
+                      edit(widget.meal, choice == 1);
+                    }
+                  },
                 ),
               ],
             ),

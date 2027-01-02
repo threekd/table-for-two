@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../design/dish_picture.dart';
 import '../../design/recipe_style.dart';
 import '../meals/meals.dart';
+import '../meals/table_controls.dart' show TableMore;
 import '../recipes/recipes.dart';
 import '../account/settings_page.dart' show AccountPortrait;
 import 'records.dart';
@@ -137,7 +138,11 @@ class TimelineState extends State<Timeline> {
     });
   }
 
-  void stats() => openStats(context, widget.api, widget.open);
+  Future<void> stats() async {
+    final calendar = await openStats(context, widget.api, widget.open);
+    if (mounted && calendar == true) await dates();
+  }
+
   final scroll = ScrollController();
 
   final cards = <JournalCard>[];
@@ -312,41 +317,11 @@ class TimelineState extends State<Timeline> {
                               style: style.heading(29),
                             ),
                           ),
-                          Text(' 顿饭', style: style.heading(19)),
+                          Text(' 顿饭 ›', style: style.heading(19)),
                         ],
                       ),
               ),
               const Brand(width: 60),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            border: Border.all(color: style.rule.withValues(alpha: .55)),
-            borderRadius: BorderRadius.circular(24),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextButton.icon(
-                  onPressed: () => dates(),
-                  icon: const PenIcon(
-                    'calendar',
-                    Icons.calendar_month_outlined,
-                    size: 19,
-                  ),
-                  label: const Text('食记日历'),
-                ),
-              ),
-              Container(width: 1, height: 19, color: style.rule),
-              Expanded(
-                child: TextButton.icon(
-                  onPressed: () => add(),
-                  icon: const PenIcon('add', Icons.add, size: 18),
-                  label: const Text('补记'),
-                ),
-              ),
             ],
           ),
         ),

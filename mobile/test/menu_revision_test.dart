@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:table_for_two/design/recipe_style.dart';
 import 'package:table_for_two/features/account/account_api.dart';
 import 'package:table_for_two/features/meals/draft_changes.dart';
 import 'package:table_for_two/features/meals/meals.dart';
@@ -127,6 +128,13 @@ void main() {
     await tap(t, find.text('只看收藏'));
     expect(find.text('清空筛选'), findsNothing);
     await tap(t, find.byTooltip('搜索菜单'));
+    final magnifier = find.descendant(
+      of: find.byType(TextField),
+      matching: find.byWidgetPredicate(
+        (w) => w is PenIcon && w.name == 'search',
+      ),
+    );
+    expect(t.getSize(magnifier), const Size.square(19));
     expect(find.text('今天想吃什么？'), findsNothing);
     await tap(t, find.byTooltip('退出搜索'));
     await t.pumpWidget(const SizedBox());

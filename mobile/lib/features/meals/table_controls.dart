@@ -184,7 +184,7 @@ class _TableMoreState<T> extends State<TableMore<T>> {
                   child: Text(
                     a.$4,
                     style: style
-                        .heading(16)
+                        .body(16)
                         .copyWith(
                           color: widget.danger && a == widget.choices.last
                               ? Theme.of(context).colorScheme.error

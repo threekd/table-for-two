@@ -524,13 +524,14 @@ class _CompletePageState extends State<CompletePage> {
                           onPressed: saving || (!unknown && invalid)
                               ? null
                               : confirm,
-                          child: Text(
-                            saving
-                                ? '正在核对结果…'
-                                : unknown
-                                ? '重新核对'
-                                : '确认开饭 · ${list.count} 道菜',
-                          ),
+                          child: saving
+                              ? PendingAction(
+                                  unknown ? '重新核对' : '确认开饭 · ${list.count} 道菜',
+                                  operation: '正在核对结果…',
+                                )
+                              : Text(
+                                  unknown ? '重新核对' : '确认开饭 · ${list.count} 道菜',
+                                ),
                         ),
                       ],
                       const SizedBox(height: 8),

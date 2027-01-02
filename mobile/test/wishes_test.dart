@@ -232,12 +232,10 @@ void main() {
           '菜单': '今天想吃什么？',
           '餐桌': '查看食记',
           '菜谱': '搜索菜谱',
-          '食记': '食记日历',
+          '食记': '筛选食记',
         }[entry]!;
         expect(
-          entry == '食记'
-              ? find.byTooltip('筛选食记')
-              : entry == '菜谱'
+          entry == '食记' || entry == '菜谱'
               ? find.byTooltip(marker)
               : find.text(marker),
           findsOneWidget,

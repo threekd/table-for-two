@@ -406,7 +406,7 @@ Future<_Dates?> _calendar(
   );
 }
 
-Future<void> openStats(
+Future<bool?> openStats(
   BuildContext context,
   Journal api,
   ValueChanged<String> open,
@@ -414,10 +414,21 @@ Future<void> openStats(
   String period = 'all';
   bool allDishes = false;
   var request = api.stats(period);
-  return page<void>(
+  return page<bool>(
     context,
     Scaffold(
-      appBar: AppBar(title: const PaperTitle('餐桌足迹')),
+      appBar: AppBar(
+        title: const PaperTitle('餐桌足迹'),
+        actions: [
+          Builder(
+            builder: (ctx) => IconButton(
+              tooltip: '食记日历',
+              icon: const PenIcon('calendar', Icons.calendar_month_outlined),
+              onPressed: () => Navigator.pop(ctx, true),
+            ),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: StatefulBuilder(
           builder: (ctx, update) {

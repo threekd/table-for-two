@@ -637,7 +637,7 @@ class _PlanEditorState extends State<PlanEditor> {
     final selected = base;
     final diff = plan;
     final noChange = selected != null && !diff.hasChanges;
-    final locked = loading || saving;
+
     final label = recheck
         ? '核对原餐次'
         : noChange
@@ -659,68 +659,80 @@ class _PlanEditorState extends State<PlanEditor> {
             ),
           ],
         ),
-        body: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (error != null)
-                Text(
-                  error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              if (locked)
-                const DelayedBar()
-              else if (blocked)
-                TextButton(
-                  onPressed: () {
-                    blocked = false;
-                    base = null;
-                    load(refresh: day != null);
-                  },
-                  child: const Text('重新加载'),
-                )
-              else if (!recheck) ...[
-                ...fields(),
-                const PaperRule(),
-                const SizedBox(height: 10),
-                Text(
-                  '本次已选 ${picks.length} 道菜',
-                  style: RecipeStyle.of(context).heading(19),
-                ),
-                for (final p in picks) draftRow(p),
-                if (diff.tooLong) const Text('合并后的整餐备注超过 2000 字，请返回已选清单精简。'),
-                if (diff.submitted.length < picks.length)
+        body: AbsorbPointer(
+          absorbing: saving,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (error != null)
                   Text(
-                    '未提交的 ${picks.length - diff.submitted.length} 道会留在已选清单，已有菜品默认跳过。',
+                    error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
                   ),
+                if (loading)
+                  const DelayedBar()
+                else if (blocked)
+                  TextButton(
+                    onPressed: () {
+                      blocked = false;
+                      base = null;
+                      load(refresh: day != null);
+                    },
+                    child: const Text('重新加载'),
+                  )
+                else if (!recheck) ...[
+                  ...fields(),
+                  const PaperRule(),
+                  const SizedBox(height: 10),
+                  Text(
+                    '本次已选 ${picks.length} 道菜',
+                    style: RecipeStyle.of(context).heading(19),
+                  ),
+                  for (final p in picks) draftRow(p),
+                  if (diff.tooLong) const Text('合并后的整餐备注超过 2000 字，请返回已选清单精简。'),
+                  if (diff.submitted.length < picks.length)
+                    Text(
+                      '未提交的 ${picks.length - diff.submitted.length} 道会留在已选清单，已有菜品默认跳过。',
+                    ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
-        footer: locked || blocked || diff.tooLong && !recheck
+        footer: loading || blocked || diff.tooLong && !recheck
             ? null
             : FilledButton(
-                onPressed: () async {
-                  if (!recheck && noChange) {
-                    setState(() => saving = true);
-                    await table.manualRefresh(select: selected.id);
-                    if (!mounted) return;
-                    if (table.error == null &&
-                        table.current?.id == selected.id &&
-                        context.mounted) {
-                      Navigator.pop(context, table.current);
-                    } else {
-                      setState(() {
-                        saving = false;
-                        error = '无法读取目标餐次，请重新核对';
-                        blocked = true;
-                      });
-                    }
-                  } else {
-                    await save();
-                  }
-                },
-                child: Text(label),
+                onPressed: saving
+                    ? null
+                    : () async {
+                        if (!recheck && noChange) {
+                          setState(() => saving = true);
+                          await table.manualRefresh(select: selected.id);
+                          if (!mounted) return;
+                          if (table.error == null &&
+                              table.current?.id == selected.id &&
+                              context.mounted) {
+                            Navigator.pop(context, table.current);
+                          } else {
+                            setState(() {
+                              saving = false;
+                              error = '无法读取目标餐次，请重新核对';
+                              blocked = true;
+                            });
+                          }
+                        } else {
+                          await save();
+                        }
+                      },
+                child: saving
+                    ? PendingAction(
+                        label,
+                        operation: recheck ? "正在核对…" : "正在加入餐桌…",
+                      )
+                    : Text(label),
               ),
       ),
     );
@@ -864,7 +876,7 @@ class _PlanEditorState extends State<PlanEditor> {
                       color: Theme.of(context).colorScheme.error,
                     ),
                   ),
-                if (busy) const DelayedBar(),
+                if (loading) const DelayedBar(),
                 if (unresolved != null) ...[
                   const Center(child: Brand(face: 6, width: 80)),
                   const Center(child: PaperTitle('正在等待确认')),
@@ -938,7 +950,9 @@ class _PlanEditorState extends State<PlanEditor> {
                         (!recheck && (editing || item != null) && changesEmpty)
                     ? null
                     : save,
-                child: Text(label),
+                child: saving
+                    ? PendingAction(label, operation: "正在保存…")
+                    : Text(label),
               ),
       ),
     );

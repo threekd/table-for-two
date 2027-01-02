@@ -163,6 +163,7 @@ class _ProfileState extends State<_Profile> {
       clipBehavior: Clip.antiAlias,
       isDismissible: false,
       enableDrag: false,
+      showDragHandle: false,
       builder: (_) => Theme(
         data: theme,
         child: _EditProfile(host.api, active, photo, apply, host.onExpired),

@@ -599,7 +599,11 @@ class MenuPageState extends State<MenuPage> {
     decoration: InputDecoration(
       isDense: true,
       hintText: '搜索菜名或食材',
-      prefixIcon: const PenIcon('search', Icons.search, size: 19),
+      prefixIcon: const Center(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: PenIcon('search', Icons.search, size: 19),
+      ),
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(28)),
       suffixIcon: IconButton(
         tooltip: '清空搜索',
@@ -641,7 +645,7 @@ class MenuPageState extends State<MenuPage> {
                     : bounds.maxWidth < 360
                     ? 22.0
                     : 25.0;
-                final font = style.heading(narrow ? 14 : 15);
+                final font = style.body(narrow ? 14 : 15);
                 return SizedBox(
                   width: bounds.maxWidth,
                   child: Wrap(
@@ -1259,13 +1263,16 @@ class _Rule extends StatelessWidget {
       ? Center(
           child: SizedBox(
             width: 36,
-            child: Divider(
-              height: 1,
-              thickness: 1,
-              color: style.painted
-                  ? style.rule.withValues(alpha: .32)
-                  : style.rule,
-            ),
+            height: 1,
+            child: style.painted
+                ? CustomPaint(painter: _Dash(style))
+                : Divider(
+                    height: 1,
+                    thickness: 1,
+                    color: style.painted
+                        ? style.rule.withValues(alpha: .32)
+                        : style.rule,
+                  ),
           ),
         )
       : Padding(

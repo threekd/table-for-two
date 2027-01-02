@@ -1061,7 +1061,8 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                             ),
                           )
                   : null,
-              bottomNavigationBar: hasMenu && dish == null
+              bottomNavigationBar:
+                  hasMenu && dish == null && !searching && !searchMenu
                   ? SafeArea(
                       top: false,
                       child: Row(
@@ -1080,36 +1081,18 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                                 button: true,
                                 child: InkWell(
                                   onTap: () => switchTab(item.$3),
-                                  child: Center(
-                                    heightFactor: 1,
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 6,
-                                      ),
-                                      child: Swash(
-                                        color: tab == item.$3
-                                            ? style.accent
-                                            : Colors.transparent,
-                                        child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            PenIcon(
-                                              const [
-                                                'book',
-                                                'pot',
-                                                'table',
-                                                'journal',
-                                              ][item.$3],
-                                              item.$2,
-                                              size: 26,
-                                            ),
-                                            Text(
-                                              item.$1,
-                                              style: style.heading(15),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
+                                  child: HomeDestination(
+                                    label: item.$1,
+                                    selected: tab == item.$3,
+                                    icon: PenIcon(
+                                      const [
+                                        'book',
+                                        'pot',
+                                        'table',
+                                        'journal',
+                                      ][item.$3],
+                                      item.$2,
+                                      size: 24,
                                     ),
                                   ),
                                 ),
@@ -1236,7 +1219,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                                     key: ValueKey(compact),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: style.heading(compact ? 19 : 26),
+                                    style: style.heading(compact ? 19 : 24),
                                   ),
                                 );
                               },
@@ -1251,7 +1234,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                                   : widget.session.household),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: style.heading(26),
+                              style: style.heading(24),
                             ),
                       actions: [
                         if (showingMenu && hasWishes)
@@ -1265,7 +1248,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                                   Icons.star_border,
                                   size: 18,
                                 ),
-                                Text('许愿', style: style.heading(17)),
+                                Text('许愿', style: style.body(16)),
                               ],
                             ),
                           ),
@@ -1282,9 +1265,9 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                                 timeline.currentState?.toggleFilters(),
                           ),
                           IconButton(
-                            tooltip: '餐桌足迹',
-                            icon: const PenIcon('stats', Icons.bar_chart),
-                            onPressed: () => timeline.currentState?.stats(),
+                            tooltip: '补记',
+                            icon: const PenIcon('add', Icons.add),
+                            onPressed: () => timeline.currentState?.add(),
                           ),
                         ] else if (showingMenu)
                           IconButton(
@@ -1648,12 +1631,12 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                     DishPicture(
                       name: d.name,
                       ingredients: d.ingredients,
-                      width: 80,
+                      width: 73,
                       cover: d.cover,
                       cutout: d.cutout,
                       fetch: repository.thumbnail,
                     ),
-                    const SizedBox(width: 18),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1666,11 +1649,15 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                                 hint,
                                 TextStyle(
                                   fontFamily: s.painted ? 'MenuKai' : null,
-                                  color: s.muted.withValues(alpha: .9),
+                                  color: s.muted,
                                   fontSize: 15,
                                 ),
                                 highlight: !d.name.contains(search.text.trim()),
-                                lines: 1,
+                                lines:
+                                    MediaQuery.textScalerOf(context).scale(15) >
+                                        18
+                                    ? 2
+                                    : 1,
                               ),
                             ),
                         ],

@@ -1,4 +1,7 @@
 // Profile-only USB trial against the local, seeded TestClient household.
+import 'dart:developer' show Timeline;
+import 'dart:ui' show FramePhase;
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -32,7 +35,9 @@ Future<void> main() async {
     'username': 'bob',
     'password': 'another-password',
   });
-  int frames = 0, slow = 0;
+  int frames = 0, slow = 0, streak = 0, worst = 0;
+  final taps = <int>[];
+
   final budget =
       1000000 /
       WidgetsBinding
@@ -45,22 +50,54 @@ Future<void> main() async {
   WidgetsBinding.instance.addTimingsCallback((batch) {
     for (final f in batch) {
       frames++;
+      final start = f.timestampInMicroseconds(FramePhase.buildStart);
+      while (taps.isNotEmpty && taps.first <= start) {
+        final delay =
+            f.timestampInMicroseconds(FramePhase.rasterFinish) -
+            taps.removeAt(0);
+        debugPrint('USB tapToRasterUs=$delay');
+      }
       if (f.buildDuration.inMicroseconds > budget ||
           f.rasterDuration.inMicroseconds > budget) {
         slow++;
+        streak++;
+        if (streak > worst) worst = streak;
+      } else {
+        streak = 0;
       }
     }
-    debugPrint('M08 frames=$frames over=$slow budget=$budget');
+    debugPrint('M08 frames=$frames over=$slow streak=$worst budget=$budget');
   });
   runApp(
     MaterialApp(
       theme: RecipeStyle.theme(Appearance.journal),
-      home: RecipeLibrary(
-        api: api,
-        session: session,
-        account: const SizedBox(),
-        onExpired: () async {},
-        onVerify: () async => true,
+      home: Listener(
+        onPointerUp: (event) {
+          if (event.position.dy >
+              WidgetsBinding
+                          .instance
+                          .platformDispatcher
+                          .views
+                          .first
+                          .physicalSize
+                          .height /
+                      WidgetsBinding
+                          .instance
+                          .platformDispatcher
+                          .views
+                          .first
+                          .devicePixelRatio -
+                  68) {
+            taps.add(Timeline.now);
+          }
+        },
+        child: RecipeLibrary(
+          api: api,
+          session: session,
+          account: const SizedBox(),
+          onExpired: () async {},
+          onVerify: () async => true,
+        ),
       ),
     ),
   );

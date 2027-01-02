@@ -162,7 +162,7 @@ class DraftBar extends StatelessWidget {
                 child: TextButton.icon(
                   style: TextButton.styleFrom(
                     foregroundColor: Colors.white,
-                    minimumSize: const Size(0, 48),
+                    minimumSize: const Size(0, 52),
                   ),
                   iconAlignment: IconAlignment.end,
                   icon: const Icon(Icons.expand_less),
@@ -189,7 +189,7 @@ class DraftBar extends StatelessWidget {
                         : submit,
                     style: TextButton.styleFrom(
                       foregroundColor: Colors.white,
-                      minimumSize: const Size(0, 48),
+                      minimumSize: const Size(0, 52),
                     ),
                     iconAlignment: IconAlignment.end,
                     icon: const Icon(Icons.arrow_forward),
@@ -280,7 +280,7 @@ class _PicksState extends State<_Picks> {
               : () async {
                   final yes = await confirmNote(
                     context,
-                    title: '清空已选菜品？',
+                    title: '清空清单？',
                     explanation: '${draft.length} 道菜和备注都会被清空。',
                     keep: '保留',
                     action: '确认清空',

@@ -24,6 +24,71 @@ class Notice extends StatelessWidget {
   );
 }
 
+/// Keep the original action visible for quick requests. A slow request
+/// remains pending until its owner receives a result.
+class PendingAction extends StatefulWidget {
+  const PendingAction(this.label, {super.key, required this.operation});
+  final String label, operation;
+  @override
+  State<PendingAction> createState() => _PendingActionState();
+}
+
+class _PendingActionState extends State<PendingAction> {
+  int stage = 0;
+  final timers = <Timer>[];
+  @override
+  void initState() {
+    super.initState();
+    for (final (index, ms) in [300, 1000, 3000].indexed) {
+      timers.add(
+        Timer(
+          Duration(milliseconds: ms),
+          () => setState(() => stage = index + 1),
+        ),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final timer in timers) {
+      timer.cancel();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (stage == 0) return Text(widget.label);
+    return Semantics(
+      liveRegion: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox.square(
+            dimension: 16,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: DefaultTextStyle.of(context).style.color,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              stage == 1
+                  ? widget.label
+                  : stage == 2
+                  ? widget.operation
+                  : '仍在等待结果…',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class DelayedBar extends StatefulWidget {
   const DelayedBar({super.key});
   @override
@@ -99,9 +164,17 @@ class _LoadingPaperState extends State<LoadingPaper> {
           child: Row(
             spacing: 12,
             children: [
-              bar(44, 12),
-              bar(70, 54),
-              Flexible(child: bar(90 + (i % 3) * 18, 16)),
+              bar(67, 54),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    bar(105 + (i % 3) * 18, 14),
+                    const SizedBox(height: 9),
+                    bar(75 + (i % 3) * 14, 10),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
@@ -123,7 +196,10 @@ void feedbackNote(BuildContext context, String message, {int? face}) {
     builder: (ctx) => Positioned(
       left: 18,
       right: 18,
-      top: MediaQuery.paddingOf(ctx).top + 58,
+      bottom: MediaQuery.viewInsetsOf(ctx).bottom > 0
+          ? MediaQuery.viewInsetsOf(ctx).bottom + 16
+          : MediaQuery.paddingOf(ctx).bottom +
+                (MediaQuery.sizeOf(ctx).height < 420 ? 20 : 144),
       child: IgnorePointer(
         child: Center(
           child: _Transient(
@@ -137,8 +213,8 @@ void feedbackNote(BuildContext context, String message, {int? face}) {
               liveRegion: true,
               child: Material(
                 elevation: 3,
-                borderRadius: BorderRadius.circular(22),
-                color: branded ? const Color(0xfffff9ef) : s.ink,
+                borderRadius: BorderRadius.circular(13),
+                color: s.painted ? const Color(0xfffffaf1) : s.ink,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 18,
@@ -150,13 +226,19 @@ void feedbackNote(BuildContext context, String message, {int? face}) {
                       if (branded)
                         Brand(face: face, width: 38)
                       else
-                        const Icon(Icons.check, color: Colors.white, size: 18),
+                        Icon(
+                          Icons.check,
+                          color: s.painted
+                              ? const Color(0xff587a47)
+                              : Colors.white,
+                          size: 18,
+                        ),
                       const SizedBox(width: 8),
                       Flexible(
                         child: Text(
                           message,
-                          style: branded
-                              ? s.heading(18)
+                          style: s.painted
+                              ? s.body(16).copyWith(color: s.ink)
                               : const TextStyle(color: Colors.white),
                         ),
                       ),
@@ -217,7 +299,15 @@ Future<bool> confirmNote(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(title, style: RecipeStyle.of(ctx).heading(22)),
+                Swash(
+                  underline: true,
+                  color: RecipeStyle.of(ctx).marker,
+                  child: Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    style: RecipeStyle.of(ctx).heading(22),
+                  ),
+                ),
                 const SizedBox(height: 10),
                 Text(explanation, textAlign: TextAlign.center),
                 const SizedBox(height: 18),
@@ -233,7 +323,7 @@ Future<bool> confirmNote(
                     ),
                     FilledButton(
                       style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xffad3926),
+                        backgroundColor: const Color(0xffab4937),
                       ),
                       onPressed: () => Navigator.pop(ctx, true),
                       child: Text(action),
@@ -264,14 +354,23 @@ class SheetFrame extends StatelessWidget {
         child: Paper(
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ?header,
-                Flexible(child: body),
-                ?footer,
-              ],
+            child: LayoutBuilder(
+              builder: (context, box) => SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: box.maxHeight.clamp(260.0, double.infinity),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ?header,
+                      Flexible(child: body),
+                      ?footer,
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
           index: 1,

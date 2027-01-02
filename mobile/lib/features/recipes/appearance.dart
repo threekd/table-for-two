@@ -179,13 +179,6 @@ class _SheetState extends State<AppearanceSheet> {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (!full) ...[
-          Center(
-            child: Container(
-              width: 38,
-              height: 4,
-              color: s.rule.withValues(alpha: .45),
-            ),
-          ),
           Row(
             children: [
               const SizedBox(width: 48),
