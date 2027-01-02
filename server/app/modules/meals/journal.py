@@ -491,11 +491,13 @@ def summary(
         counts = Counter()
         names = {}
         for i in db.execute(
-            select(meal_items)
+            select(meal_items.c.dish_id, meal_items.c.dish_name_snapshot)
             .join(meals, meals.c.id == meal_items.c.meal_id)
+            .join(dishes, dishes.c.id == meal_items.c.dish_id)
             .where(
                 meals.c.meal_date.startswith(prefix),
                 meal_items.c.is_actual == 1,
+                literal_column("dishes.is_simple") == 0,
                 meals.c.status == "completed",
             )
             .order_by(meals.c.meal_date)

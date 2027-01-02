@@ -33,3 +33,26 @@ def test_simple_meal(kitchen):
         d["name"] for d in phone.get("journal").json()["items"][0]["dishes"]
     ]
     assert create(phone, [{"dish_id": "1"}])["recipe_count"] == 0
+
+
+def test_footprints_count_meals_but_rank_only_regular_dishes(kitchen):
+    _, _, phone = kitchen
+    for name, simple in [("米饭", True), ("青菜", False)]:
+        assert phone.post(
+            "dishes",
+            json={"markdown": f"# {name}", "is_listed": True, "is_simple": simple},
+        ).is_success
+
+    rice = {"dish_id": "1"}
+    day = create(phone, [rice])["meal_date"]
+    assert phone.post(OPEN, json=actual(1)).is_success
+    stats = phone.get("journal/stats/summary").json()
+    assert stats["ranking"] == []
+    assert stats["total"] == 1 and stats["days"] == {day: 1}
+
+    mixed = create(phone, [rice, {"dish_id": "2"}])
+    assert phone.post(f"meals/{mixed['id']}/complete", json=actual(1, 2)).is_success
+    for period in ("all", "year", "month"):
+        stats = phone.get(f"journal/stats/summary?period={period}").json()
+        assert stats["total"] == 2 and stats["days"] == {day: 2}
+        assert stats["ranking"] == [{"id": "2", "name": "青菜", "count": 1}]

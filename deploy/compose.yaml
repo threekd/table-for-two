@@ -1,6 +1,6 @@
 services:
   app:
-    image: ${TFT_IMAGE:-table-for-two:0.4.8}
+    image: ${TFT_IMAGE:-table-for-two:0.4.9}
     build:
       context: ..
       dockerfile: deploy/Dockerfile
