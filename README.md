@@ -2,7 +2,9 @@
 
 两个人共用的家庭菜单、菜谱和食记。用电脑整理菜谱，用手机点菜、查步骤，饭后留下照片和下次想改进的地方。
 
-**当前版本**　Android 0.3.14+38，服务端与 Web 部署包 0.3.15。采用 Flutter、Vue 3 和 FastAPI，支持单家庭自托管。移动端目前以 Android 为主。
+采用 Flutter、Vue 3 和 FastAPI，支持单家庭自托管。移动端目前以 Android 为主。
+
+**下一轮优化从[已验收基线与回归清单](docs/development/baseline.md)开始。** 开发版本见 [Android](mobile/pubspec.yaml) 和 [服务端](server/app/snapshot.py)。
 
 ## 快速入口
 

@@ -1,17 +1,35 @@
 # Table for Two · Ubuntu 部署与恢复
 
-适用于 v0.3.0，单实例、单进程、SQLite 本机命名卷。下列命令均在 Ubuntu 的 deploy 目录执行。Docker Compose 项目名固定为 tft，数据卷为 tft_data。不同项目名默认对应不同的空卷，请记录实际使用的项目名。不要对家庭实例执行带 -v 的 down。
+先确认部署方式。自动部署以 `state.json` 记录的容器和卷为准。第 1～5 节仅供手动 Compose 实例使用。两种方式都使用单进程和 SQLite 本机数据卷，切勿对家庭实例执行带 `-v` 的 `down`。
+
+## 已由 tft.pyz 管理的实例
+
+在服务器安装目录执行，默认位置为 `/opt/table-for-two`。先确认域名、运行版本、数据卷和健康状态。升级后的卷名会变化，不要在旧目录执行 Compose 启动命令。
+
+~~~sh
+python3 tft.pyz status
+python3 tft.pyz health
+python3 tft.pyz backups
+~~~
+
+- **升级**　核对目标版本的部署工具和 ZIP 摘要。用目标版本工具执行 `python3 tft.pyz upgrade --version "$version" --bundle "$bundle" --sha256 "$digest"` 预检。三个变量分别为目标版本、ZIP 绝对路径和可信 SHA-256。确认预检结果与停服时间后，对同一命令追加 `--apply`。保留旧卷、旧镜像和恢复点。成功后同步安装目录中的工具，再检查健康状态。
+- **备份**　`python3 tft.pyz backup` 会短暂停写。执行后用 `backups` 核对时间与卷名。远端备份是否启用以 `status` 为准。
+- **恢复和回退**　先用 `python3 tft.pyz restore BACKUP_ID` 或 `python3 tft.pyz rollback` 在独立卷演练。正式切换需另行准备并核对数据差异，具体参数见各子命令的 `--help`。如过程意外中断，先检查 `status` 和 `history`，不要手工清除维护标记。
+
+## 手动 Compose 实例
+
+下列命令在 Ubuntu 的 deploy 目录执行。示例项目名为 `tft`，默认数据卷为 `tft_data`。已有实例请沿用实际项目名、镜像和端口。首次安装时将下文的版本号替换为本次发布包的版本。
 
 ## 1. 准备镜像
 
 先用 `uname -m` 确认架构，`docker compose version` 确认安装 Compose 插件。二选一。
 
 - 离线包适用于 x86_64。将发布包解压后进入 deploy 目录，执行下面两条命令。首次部署前核对发布包的 SHA-256。
-- 源码构建时保留仓库结构，从 deploy 目录执行 `docker build -f Dockerfile -t table-for-two:0.3.0 ..`。仅上传必要源码，排除 examples/recipes、.local、.git、密钥与本地环境。其他处理器架构需自行构建验证。
+- 源码构建时保留仓库结构，从 deploy 目录执行 `docker build -f Dockerfile -t table-for-two:0.4.8 ..`。仅上传必要源码，排除 examples/recipes、.local、.git、密钥与本地环境。其他处理器架构需自行构建验证。
 
 ~~~sh
 sha256sum -c SHA256SUMS
-docker load -i table-for-two-0.3.0-linux-amd64.tar
+docker load -i table-for-two-0.4.8-linux-amd64.tar
 ~~~
 
 ## 2. 启动和初始化
@@ -19,7 +37,8 @@ docker load -i table-for-two-0.3.0-linux-amd64.tar
 准备指向 VPS 的域名和可信 HTTPS 证书。首次执行 `cp -n .env.example .env`，编辑 .env，将 TFT_SERVER_URL 改为浏览器实际使用的 HTTPS 来源，例如 https://table.example.com，包含非默认端口，不带路径。TFT_PORT 是本机应用端口，默认 18080。仅反向代理对公网提供服务。
 
 ~~~sh
-docker compose -p tft config --quiet
+docker compose -p tft config --images
+# 确认镜像与目标版本一致后再继续。旧 .env 中的 TFT_IMAGE 会覆盖默认值。
 docker compose -p tft up -d --no-build --wait
 curl -fsS http://127.0.0.1:18080/api/v1/instance
 docker compose -p tft exec app python -m app.setup
@@ -72,6 +91,6 @@ unset TFT_PORT TFT_SERVER_URL
 
 先保留当前 .env、镜像 ID、项目名和离线备份。装载新标签并更新 TFT_IMAGE，执行 `docker compose -p tft up -d --no-build --wait`。检查健康状态并在两端验证账号与图片。升级失败时停止新容器，使用旧镜像与升级前快照按第 4 节恢复到新卷，核验后切换。不要让旧镜像直接读取已经升级的数据库。
 
-v0.3.0 的目标结构为 006，沿用归档格式 1。原地升级保留已有登录。也可用 v0.3.0 恢复 003、004 或 005 归档，再启动应用迁移到 006。恢复后请重新登录并重新生成未使用的邀请或重置链接。核查菜谱和导入原件、个人收藏、合照、食记、隐藏明细及已归档愿望，尤其要核对同一图片作为愿望配图和菜品封面的关联。
+目标数据库结构和支持的归档版本以对应发布包为准。恢复后请重新登录并重新生成未使用的邀请或重置链接。核查菜谱和导入原件、个人收藏、合照、食记、隐藏明细及已归档愿望，尤其要核对同一图片作为愿望配图和菜品封面的关联。
 
-回退前暂停写入并保留 006 故障卷，条件允许时另做快照。比较升级前后归档内 manifest.json 的 counts，清点新增菜品、图片、餐次及愿望。相同行数也可能有修改，需另查内容差异。恢复 003 时使用旧版配置和镜像，在独立项目中按第 4 节操作。回退只恢复快照时点的数据，之后的新增及修改不会自动合并。禁止删表降级。
+回退前暂停写入并保留故障卷，条件允许时另做快照。比较升级前后归档内 manifest.json 的 counts，清点新增菜品、图片、餐次及愿望。相同行数也可能有修改，需另查内容差异。回退只恢复快照时点的数据，之后的新增及修改不会自动合并。禁止删表降级。
