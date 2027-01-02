@@ -7,7 +7,7 @@
 | 要做的事 | 入口 |
 | --- | --- |
 | 开始下一轮优化、确认现有行为和验收范围 | [已验收基线与回归清单](development/baseline.md) |
-| M12 移动端界面优化（Android 0.5.1 已发布） | [设计规范](design/m12.md) · [工程实施清单](development/m12-plan.md) · [验收用例与记录](development/m12-acceptance.md) |
+| M12 移动端界面优化（Android 0.5.3 已发布） | [设计规范](design/m12.md) · [工程实施清单](development/m12-plan.md) · [验收用例与记录](development/m12-acceptance.md) |
 | 启动本地服务、迁移数据、连接手机、运行测试 | [本地开发](development/local.md) |
 | 找回账号 | [账号恢复](development/local.md#账号恢复) |
 | 打包、在线发布、撤回 Android 更新 | [Android 发布](development/android-release.md) |

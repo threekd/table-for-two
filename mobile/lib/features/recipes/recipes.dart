@@ -171,6 +171,21 @@ class RecipeRepository {
     ),
   );
 
+  // Show a cached copy immediately, then validate once per opening even
+  // inside the normal five-minute prefetch window.
+  Stream<Dish> openDetail(String id, {bool force = false}) async* {
+    final cached = force
+        ? null
+        : await api.cacheFor(session)?.peek('dishes/$id');
+    if (cached != null) yield Dish(cached.value);
+    try {
+      yield await detail(id, force: true);
+    } on AccountError catch (e) {
+      if (cached == null || e.status != null && e.status! < 500) rethrow;
+      // A failed background check leaves the cached recipe readable.
+    }
+  }
+
   Future<void> warm(
     Iterable<String> ids,
     bool Function() active, {

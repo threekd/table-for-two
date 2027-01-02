@@ -153,7 +153,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
       readRecipe(item.dishId, former: item.name);
   Future<void> readRecipe(String id, {String? former}) async {
     final (String?, String) key = (null, id);
-    var request = repository.detail(id);
+    var request = repository.openDetail(id);
     await Navigator.push<void>(
       context,
       MaterialPageRoute(
@@ -186,8 +186,8 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                   ],
                 ),
                 body: SafeArea(
-                  child: FutureBuilder(
-                    future: request,
+                  child: StreamBuilder(
+                    stream: request,
                     builder: (ctx, snap) {
                       if (snap.hasError) {
                         final e = snap.error;
@@ -198,8 +198,12 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                         }
                         return Center(
                           child: TextButton(
-                            onPressed: () =>
-                                rebuild(() => request = repository.detail(id)),
+                            onPressed: () => rebuild(
+                              () => request = repository.openDetail(
+                                id,
+                                force: true,
+                              ),
+                            ),
                             child: const Text('无法读取菜谱 · 重试'),
                           ),
                         );
@@ -307,15 +311,6 @@ class _RecipeLibraryState extends State<RecipeLibrary>
       if (!mounted || page != tab || !foreground) return;
       await table.refresh();
       if (mounted && hasJournal) journal.ratings.checkPending();
-      if (mounted &&
-          foreground &&
-          tab == page &&
-          readingMeal != null &&
-          reason == null &&
-          !busy &&
-          (error == null || retryId == selected?.id)) {
-        await load(id: selected?.id, quiet: true);
-      }
     } finally {
       ticking = false;
     }
@@ -690,11 +685,11 @@ class _RecipeLibraryState extends State<RecipeLibrary>
       watchTable(resumed: true);
       if (tab == 3 || (tab == 2 && selected == null)) return;
     }
-    if (mounted && !busy) {
-      if (inMenu && selected == null) {
+    if (mounted && !busy && selected == null) {
+      if (inMenu) {
         menu.currentState?.ifStale(resumed: true);
       } else {
-        load(id: selected?.id, meal: readingMeal, quiet: true);
+        load(quiet: true);
       }
     }
   }
@@ -725,7 +720,6 @@ class _RecipeLibraryState extends State<RecipeLibrary>
         selected == null) {
       return;
     }
-    if (quiet) meal = readingMeal;
     delay?.cancel();
     final current = ++requestId;
     final read = favorites.beginRead();
@@ -800,18 +794,13 @@ class _RecipeLibraryState extends State<RecipeLibrary>
           ];
         }
 
-        final data = await repository.detail(
-          id,
-          force: force || quiet,
-          stale: (raw) {
-            if (!mounted || current != requestId) return;
-            setState(() {
-              accept(Dish(raw));
-              busy = false;
-            });
-          },
-        );
-        accept(data);
+        await for (final data in repository.openDetail(id, force: force)) {
+          if (!mounted || current != requestId) return;
+          setState(() {
+            accept(data);
+            busy = false;
+          });
+        }
       }
     } catch (e) {
       if (!mounted || current != requestId) return;
@@ -819,7 +808,6 @@ class _RecipeLibraryState extends State<RecipeLibrary>
         await widget.onExpired();
         return;
       }
-      if (quiet && reason != null) return;
       error = e is AccountError && e.status == 404
           ? '菜谱不存在，请刷新列表'
           : '无法读取菜谱，请检查网络';
@@ -832,7 +820,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
               onPressed: () {
                 if (mounted &&
                     tab == 2 &&
-                    table.current?.id == meal!.id &&
+                    table.current?.id == meal.id &&
                     selected == null) {
                   readMeal(meal, id);
                 }
@@ -1294,7 +1282,7 @@ class _RecipeLibraryState extends State<RecipeLibrary>
                                 ),
                               ),
                             ),
-                          if (dish != null || !hasTable)
+                          if (dish == null && !hasTable)
                             IconButton(
                               tooltip: '刷新',
                               onPressed: busy ? null : refresh,

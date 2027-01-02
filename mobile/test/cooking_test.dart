@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:table_for_two/design/tag_filter.dart';
 import 'package:table_for_two/features/account/account_api.dart';
+import 'package:table_for_two/features/account/read_cache.dart';
 import 'package:table_for_two/features/recipes/recipe_view.dart';
 
 import 'meals_test.dart' show Plans, meal, egg, mount, tap;
@@ -14,12 +17,20 @@ final soup = {
   'has_steps': false,
 };
 
+class CachedKitchen extends Kitchen {
+  final cache = ReadCache('recipe-open', disk: false);
+  @override
+  ReadCache cacheFor(Session s) => cache;
+}
+
 class Kitchen extends Plans {
   Kitchen() {
     plans['1'] = meal('1', 'dinner', items: [egg('少盐'), soup]);
     plans['2'] = meal('2', 'late_night', items: [egg('多葱')]);
   }
   int body = 1;
+  int detailReads = 0;
+  Completer<Json>? pendingDetail;
   @override
   Json get dish => {
     ...super.dish,
@@ -33,6 +44,10 @@ class Kitchen extends Plans {
     Json? data,
     Session? session,
   }) async {
+    if (path == 'dishes/1') {
+      detailReads++;
+      if (pendingDetail != null) return pendingDetail!.future;
+    }
     if (path == 'dishes/2') {
       return {
         ...dish,
@@ -256,6 +271,72 @@ void main() {
       await t.pumpWidget(const SizedBox());
     },
   );
+  testWidgets('library checks once per opening, never on a timer or resume', (
+    t,
+  ) async {
+    final api = Kitchen();
+    await mount(t, api);
+    await tap(t, find.text('菜谱'));
+    await tap(t, find.text('洋葱炒鸡蛋').first);
+    expect(find.byTooltip('刷新'), findsNothing);
+    expect(find.byTooltip('阅读设置'), findsOneWidget);
+    await tap(t, find.byType(Checkbox).first);
+    final reads = api.detailReads;
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await t.pump(const Duration(seconds: 31));
+    expect(api.detailReads, reads);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+    expect(reads, 1);
+    api.body = 2;
+    await t.pump(const Duration(seconds: 16));
+    await t.pumpAndSettle();
+    expect(api.detailReads, reads);
+    expect(find.textContaining('加载新版'), findsNothing);
+    await tap(t, find.byType(BackButton));
+    await tap(t, find.text('洋葱炒鸡蛋').first);
+    expect(api.detailReads, reads + 1);
+    expect(checked(t), isTrue);
+    await tap(t, find.textContaining('加载新版'));
+    expect(checked(t), isFalse);
+    await tap(t, find.byType(BackButton));
+    final stopped = api.detailReads;
+    await t.pump(const Duration(seconds: 31));
+    expect(api.detailReads, stopped);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a cached opening checks once even on timeout or late response', (
+    t,
+  ) async {
+    final api = CachedKitchen();
+    api.cache.put('dishes/1', api.dish, 0);
+    final first = api.pendingDetail = Completer<Json>();
+    await mount(t, api);
+    await tap(t, find.text('菜谱'));
+    await tap(t, find.text('洋葱炒鸡蛋').first);
+    await tap(t, find.byType(Checkbox).first);
+    await t.pump(const Duration(seconds: 16));
+    await t.pump(const Duration(seconds: 16));
+    expect(api.detailReads, 1);
+    first.completeError(const AccountError('timeout'));
+    await t.pumpAndSettle();
+    expect(checked(t), isTrue);
+    expect(find.textContaining('无法读取菜谱'), findsNothing);
+    await tap(t, find.byType(BackButton));
+    final delayed = api.pendingDetail = Completer<Json>();
+    await tap(t, find.text('洋葱炒鸡蛋').first);
+    await t.pump(const Duration(seconds: 16));
+    expect(api.detailReads, 2);
+    await tap(t, find.byType(BackButton));
+    api.body = 2;
+    delayed.complete(api.dish);
+    await t.pumpAndSettle();
+    expect(find.byType(RecipeView), findsNothing);
+    expect(find.textContaining('加载新版'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('library stays independent of a single meal', (t) async {
     final api = Kitchen()..plans.remove('2');
     await mount(t, api);
@@ -389,7 +470,12 @@ void main() {
       expect(find.text('本餐备注 · 少油'), findsOneWidget);
       expect(checked(t), isTrue);
       api.body = 2;
-      await tap(t, find.byTooltip('刷新'));
+      expect(find.byTooltip('刷新'), findsNothing);
+      await t.pump(const Duration(seconds: 31));
+      await t.pumpAndSettle();
+      expect(find.textContaining('加载新版'), findsNothing);
+      await tap(t, find.byType(BackButton));
+      await tap(t, find.text('洋葱炒鸡蛋').first);
       expect(checked(t), isTrue);
       await tap(t, find.textContaining('加载新版'));
       expect(checked(t), isFalse);
