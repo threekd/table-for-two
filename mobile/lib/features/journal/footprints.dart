@@ -558,11 +558,7 @@ Future<bool?> openStats(
                                     .take(allDishes ? ranking.length : 5)
                                     .indexed)
                               ListTile(
-                                leading: DishPicture(
-                                  name: d['name'],
-                                  width: 48,
-                                  fetch: api.recipes.thumbnail,
-                                ),
+                                leading: _thumbnail(api, d, 48),
                                 title: Text('${i + 1}. ${d["name"]}'),
                                 subtitle: LinearProgressIndicator(
                                   value: d['count'] / ranking.first['count'],
@@ -662,6 +658,9 @@ class _HistoryState extends State<History> {
             itemCount: items.length + 1,
             itemBuilder: (ctx, i) {
               if (i == 0) {
+                final current = items.first.dishes.firstWhere(
+                  (d) => d['dish_id'] == widget.id,
+                );
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -669,6 +668,8 @@ class _HistoryState extends State<History> {
                       children: [
                         DishPicture(
                           name: widget.name,
+                          cover: current['cover']?['id'],
+                          cutout: current['cutout']?['id'],
                           width: 66,
                           fetch: widget.api.recipes.thumbnail,
                         ),

@@ -25,11 +25,11 @@ python3 tft.pyz backups
 先用 `uname -m` 确认架构，`docker compose version` 确认安装 Compose 插件。二选一。
 
 - 离线包适用于 x86_64。将发布包解压后进入 deploy 目录，执行下面两条命令。首次部署前核对发布包的 SHA-256。
-- 源码构建时保留仓库结构，从 deploy 目录执行 `docker build -f Dockerfile -t table-for-two:0.4.9 ..`。仅上传必要源码，排除 examples/recipes、.local、.git、密钥与本地环境。其他处理器架构需自行构建验证。
+- 源码构建时保留仓库结构，从 deploy 目录执行 `docker build -f Dockerfile -t table-for-two:0.4.10 ..`。仅上传必要源码，排除 examples/recipes、.local、.git、密钥与本地环境。其他处理器架构需自行构建验证。
 
 ~~~sh
 sha256sum -c SHA256SUMS
-docker load -i table-for-two-0.4.9-linux-amd64.tar
+docker load -i table-for-two-0.4.10-linux-amd64.tar
 ~~~
 
 ## 2. 启动和初始化

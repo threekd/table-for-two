@@ -27,6 +27,7 @@ class Records extends Plans {
   bool conflict = false;
   String? filter;
   Uri? historyRequest;
+  final Json rankedDish = {'id': '1', 'name': '炒蛋'};
   Json get record => plans['1']!;
   @override
   Future<Json> call(
@@ -48,9 +49,7 @@ class Records extends Plans {
     }
     if (path.startsWith('journal/stats')) {
       return {
-        'ranking': [
-          {'id': '1', 'name': '炒蛋'},
-        ],
+        'ranking': [rankedDish],
         'days': {},
       };
     }
@@ -154,7 +153,13 @@ class ExtendedRecords extends Records {
         'first': '2026-01-01',
         'days': {'2026-01-01': 1},
         'ranking': [
-          {'id': '1', 'name': '炒蛋', 'count': 1},
+          {
+            'id': '1',
+            'name': '炒蛋',
+            'count': 1,
+            'cover_id': '41',
+            'cutout_id': '42',
+          },
         ],
       };
     }
@@ -586,6 +591,15 @@ void main() {
   });
   testWidgets('calendar, footprints and return to timeline', (t) async {
     final api = ExtendedRecords();
+    api.record['items'][0]['cover'] = {'id': '41'};
+    api.record['items'][0]['cutout'] = {'id': '42'};
+    Finder art(double width) => find.byWidgetPredicate(
+      (w) =>
+          w is DishPicture &&
+          w.width == width &&
+          w.cover == '41' &&
+          w.cutout == '42',
+    );
     await start(t, api);
     await tap(t, find.text('食记'));
     expect(find.byTooltip('餐桌足迹'), findsNothing);
@@ -595,7 +609,9 @@ void main() {
     await back(t);
     await tap(t, find.textContaining('我们一起吃过'));
     await tap(t, find.text('本月'));
+    expect(art(48), findsOneWidget);
     await tap(t, find.text('1. 炒蛋'));
+    expect(art(66), findsOneWidget);
     await tap(t, find.textContaining('2026-01-01 · 晚餐'));
     expect(find.text('食记详情'), findsOneWidget);
     await back(t);
@@ -655,6 +671,30 @@ void main() {
     await back(t);
     expect(find.text('查看食记'), findsOneWidget);
     expect(find.text('确认开饭'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('journal picker uses current art after selection and reopening', (
+    t,
+  ) async {
+    final api = Records();
+    api.rankedDish.addAll({'cover_id': '41', 'cutout_id': '42'});
+    await start(t, api);
+    await tap(t, find.text('食记'));
+    await tap(t, find.byTooltip('筛选食记'));
+    await tap(t, find.text('选择菜品'));
+    DishPicture picture() => t.widget<DishPicture>(
+      find.byWidgetPredicate((w) => w is DishPicture && w.width == 52),
+    );
+    expect(picture().cover, '41');
+    expect(picture().cutout, '42');
+    await tap(t, find.text('炒蛋').last);
+    expect(picture().cutout, '42');
+    await tap(t, find.text('确定（1）'));
+    api.rankedDish['cutout_id'] = '43';
+    await tap(t, find.text('添加菜品'));
+    expect(picture().cutout, '43');
+    expect(find.text('确定（1）'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 

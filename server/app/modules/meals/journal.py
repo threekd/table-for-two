@@ -489,9 +489,14 @@ def summary(
             )
         ]
         counts = Counter()
-        names = {}
+        ranked = {}
         for i in db.execute(
-            select(meal_items.c.dish_id, meal_items.c.dish_name_snapshot)
+            select(
+                meal_items.c.dish_id,
+                meal_items.c.dish_name_snapshot,
+                dishes.c.cover_id,
+                dishes.c.cutout_id,
+            )
             .join(meals, meals.c.id == meal_items.c.meal_id)
             .join(dishes, dishes.c.id == meal_items.c.dish_id)
             .where(
@@ -503,7 +508,16 @@ def summary(
             .order_by(meals.c.meal_date)
         ):
             counts[i.dish_id] += 1
-            names[i.dish_id] = i.dish_name_snapshot
+            ranked[i.dish_id] = i
+        ranking = []
+        for dish_id, count in counts.most_common():
+            dish = ranked[dish_id]
+            item = {"id": str(dish_id), "name": dish.dish_name_snapshot, "count": count}
+            if dish.cover_id is not None:
+                item["cover_id"] = str(dish.cover_id)
+            if dish.cutout_id is not None:
+                item["cutout_id"] = str(dish.cutout_id)
+            ranking.append(item)
         fulfilled = db.scalars(
             select(wishes.c.id).where(
                 wishes.c.state == "fulfilled",
@@ -515,10 +529,7 @@ def summary(
             "first": min(days, default=None),
             "days": Counter(days),
             "wishes": len(fulfilled),
-            "ranking": [
-                {"id": str(k), "name": names[k], "count": v}
-                for k, v in counts.most_common()
-            ],
+            "ranking": ranking,
         }
 
 

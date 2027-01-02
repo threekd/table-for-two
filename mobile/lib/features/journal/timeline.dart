@@ -790,8 +790,8 @@ class _Line extends CustomPainter {
 
 Widget _thumbnail(Journal api, Json dish, double width) => DishPicture(
   name: dish['name'],
-  cover: dish['cover']?['id'],
-  cutout: dish['cutout']?['id'],
+  cover: dish['cover']?['id'] ?? dish['cover_id'],
+  cutout: dish['cutout']?['id'] ?? dish['cutout_id'],
   fetch: api.recipes.thumbnail,
   width: width,
 );

@@ -153,6 +153,32 @@ def test_atomic_backfill_stats(dinner):
     assert stats["total"] == 1 and stats["ranking"][0]["id"] == "4"
 
 
+def test_ranking_uses_current_dish_art_after_meal(dinner):
+    from io import BytesIO
+
+    from PIL import Image
+    from test_catalog import defaults
+
+    _, _, phone = dinner
+    assert phone.post(OPEN, json=actual(1)).is_success
+    url = "journal/stats/summary"
+    old = phone.get(url).json()["ranking"][0]
+    cover = str(picture(phone)[0])
+    png = BytesIO()
+    Image.new("RGBA", (32, 32), (255, 100, 0, 180)).save(png, "PNG")
+    art = phone.post(
+        "media?transparent=true", files={"file": ("egg.png", png.getvalue())}
+    ).json()["id"]
+    data = {**defaults, "markdown": "# 鸡蛋", "cover_id": cover, "cutout_id": art}
+    assert phone.put("dishes/1", json={**data, "rev": 1}).is_success
+    for period in ("all", "year", "month"):
+        assert phone.get(f"{url}?period={period}").json()["ranking"] == [
+            {**old, "cover_id": cover, "cutout_id": art}
+        ]
+    assert phone.put("dishes/1", json={**data, "rev": 2, "cutout_id": None}).is_success
+    assert phone.get(url).json()["ranking"] == [{**old, "cover_id": cover}]
+
+
 def test_separate_member_diaries(dinner):
     web, headers, phone = dinner
     phone.post(OPEN, json=actual(1))

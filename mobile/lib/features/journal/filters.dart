@@ -366,11 +366,7 @@ Future<Map<String, String>?> _pickHistory(
                         const PaperRule(),
                         ListTile(
                           contentPadding: EdgeInsets.zero,
-                          leading: DishPicture(
-                            name: name,
-                            width: 52,
-                            fetch: api.recipes.thumbnail,
-                          ),
+                          leading: _thumbnail(api, d, 52),
                           title: Text(name),
                           trailing: Icon(
                             on ? Icons.check_circle : Icons.circle_outlined,
